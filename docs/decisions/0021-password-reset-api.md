@@ -4,7 +4,7 @@ Status: proposed (2026-11-29, OTA-140 slice 1). Details the three reset rows of 
 
 Amended 2026-11-29 (Farouk's decisions on OTA-140, with the security verdict on the gates): Decision 7 stays but waits for a username step, and until then an unconfirmed account is treated as unknown; the reset token travels in the URL fragment, not the query; the reset mail carries no username; the email budget is decided inside the token transaction; the gates before a real sender are rewritten (see "Hard gates"). The fragment also amends one row of ADR 0015 ("State-changing GETs": the reset link's GET no longer sets `ol_reset`, because the server never sees the token; the web slice says what does).
 
-Built so far: 1a (`AuthEmailDispatcher`, the `password_reset` mail kind and its dev template, `PASSWORD_RESET_LINK` in its first, query-string form). Planned as seven PRs (see Slices).
+Built so far: 1a (`AuthEmailDispatcher`, the `password_reset` mail kind and its dev template, `PASSWORD_RESET_LINK` in its first, query-string form); 1b (`POST /auth/password-reset/request`, its two limit entries, the reset mail without `username`). Planned as seven PRs (see Slices).
 
 ## Context
 
