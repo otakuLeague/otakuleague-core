@@ -40,6 +40,7 @@ export const PER_IP_LIMITS = {
   'email-verification-resend': { limit: 10, windowMs: HOUR_MS },
   /** ADR 0020 Addendum (1e-iii) A2: about 86,400 names per IP per day. */
   'username-availability': { limit: 60, windowMs: MINUTE_MS },
+  'password-reset-request': { limit: 10, windowMs: HOUR_MS },
 } as const satisfies Record<string, RateLimitRule>;
 
 /**
@@ -49,6 +50,8 @@ export const PER_IP_LIMITS = {
 export const PER_IPV6_SITE_LIMITS = {
   /** G1: 120 per /48 per minute, where 65,536 /64s at 60 each gave 3,932,160. */
   'username-availability': { limit: 120, windowMs: MINUTE_MS },
+  /** ADR 0021 Decision 5: 30 per /48 per hour, three /64s' worth at 10 each. */
+  'password-reset-request': { limit: 30, windowMs: HOUR_MS },
 } as const satisfies Partial<Record<PerIpRoute, RateLimitRule>>;
 
 /** The same table, read by any per-IP route: a route without a site rule gets undefined. */
