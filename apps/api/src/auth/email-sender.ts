@@ -12,7 +12,14 @@ export type AuthEmail =
       readonly token: string;
     }
   /** Someone signed up with the address of a registered account: its owner is told, nothing changes. */
-  | { readonly kind: 'sign_up_notice'; readonly to: NormalisedIdentifier };
+  | { readonly kind: 'sign_up_notice'; readonly to: NormalisedIdentifier }
+  /** A reset link for the account of `to` (ADR 0021): the token alone sets a new password. */
+  | {
+      readonly kind: 'password_reset';
+      readonly to: NormalisedIdentifier;
+      readonly username: string;
+      readonly token: string;
+    };
 
 /** Where auth mail leaves the API. A provider adapter (the email slice) is the only caller of its API. */
 export abstract class EmailSender {

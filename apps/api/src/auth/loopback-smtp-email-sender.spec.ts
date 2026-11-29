@@ -1,6 +1,10 @@
 import { createServer, type Server, type Socket } from 'node:net';
 import { setTimeout as delay } from 'node:timers/promises';
-import { redactText } from '@otakuleague/shared-types';
+import {
+  EMAIL_VERIFICATION_LINK,
+  PASSWORD_RESET_LINK,
+  redactText,
+} from '@otakuleague/shared-types';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { FixedClock, SequentialRandom } from '../testing/test-app';
 import { normaliseIdentifier } from './credential-rules';
@@ -10,13 +14,19 @@ import {
   parseReply,
   smtpDataOf,
   SmtpSendError,
-  verificationLink,
+  tokenLink,
 } from './loopback-smtp-email-sender';
 
 const TOKEN = 'fake-verification-token-'.padEnd(43, 'A');
 const ADDRESS = 'frieren@example.test';
 const VERIFICATION: AuthEmail = {
   kind: 'email_verification',
+  to: normaliseIdentifier(ADDRESS),
+  username: 'Frieren',
+  token: TOKEN,
+};
+const RESET: AuthEmail = {
+  kind: 'password_reset',
   to: normaliseIdentifier(ADDRESS),
   username: 'Frieren',
   token: TOKEN,
@@ -207,6 +217,40 @@ describe('LoopbackSmtpEmailSender', () => {
     );
     expect(message).not.toContain('/auth/verify');
     expect(message).not.toContain('token');
+  });
+
+  it('delivers the reset link, exact, and never the verify link', async () => {
+    const smtp = await startFakeSmtp();
+
+    await senderFor(smtp.port).send(RESET);
+
+    expect(smtp.dataLines.slice(2, 3)).toEqual([
+      'Subject: Reset your OtakuLeague password',
+    ]);
+    expect(smtp.dataLines.slice(9)).toEqual([
+      'Frieren,',
+      '',
+      'Choose a new password with this link. It works once and expires in one hour:',
+      `http://localhost:3000/auth/reset?token=${TOKEN}`,
+      '',
+      'If you did not ask for this, ignore this email: your password has not changed.',
+    ]);
+    expect(smtp.dataLines.join('\n')).not.toContain('/auth/verify');
+  });
+
+  it('refuses a reset mail whose username could smuggle SMTP, before connecting', async () => {
+    const smtp = await startFakeSmtp();
+
+    const error = await failureOf(
+      senderFor(smtp.port).send({
+        ...RESET,
+        username: 'Frieren\r\n.\r\nMAIL FROM:<eve@example.test>',
+      }),
+    );
+
+    expect(error.failure).toEqual({ kind: 'unsafe_message' });
+    expectSafeMessage(error);
+    expect(smtp.connections()).toBe(0);
   });
 
   it('reads multi-line replies, and replies split across reads', async () => {
@@ -467,14 +511,23 @@ describe('smtpDataOf', () => {
   });
 });
 
-describe('verificationLink', () => {
+describe('tokenLink', () => {
   it.each([
     'http://localhost:3000',
     'http://localhost:3000/',
     'http://user:secret@localhost:3000/some/path?x=1#y',
   ])('keeps the origin of %s only', (webPublicUrl) => {
-    expect(verificationLink(webPublicUrl, TOKEN)).toBe(
+    expect(tokenLink(EMAIL_VERIFICATION_LINK, webPublicUrl, TOKEN)).toBe(
       `http://localhost:3000/auth/verify?token=${TOKEN}`,
     );
+    expect(tokenLink(PASSWORD_RESET_LINK, webPublicUrl, TOKEN)).toBe(
+      `http://localhost:3000/auth/reset?token=${TOKEN}`,
+    );
+  });
+
+  it('encodes a token, so it can never add a parameter or a fragment', () => {
+    expect(
+      tokenLink(PASSWORD_RESET_LINK, 'http://localhost:3000', 'a&b=c#d'),
+    ).toBe('http://localhost:3000/auth/reset?token=a%26b%3Dc%23d');
   });
 });

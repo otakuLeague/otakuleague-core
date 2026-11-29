@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { Prisma } from '../generated/prisma/client';
-import { SmtpSendError } from './loopback-smtp-email-sender';
-import { isUsernameKeyConflict, sendFailureWarning } from './sign-up.service';
+import { isUsernameKeyConflict } from './sign-up.service';
 
 function knownError(
   code: string,
@@ -77,31 +76,5 @@ describe('isUsernameKeyConflict', () => {
     ['a non-error', 'username_key'],
   ])('leaves %s alone (it propagates)', (_, error) => {
     expect(isUsernameKeyConflict(error)).toBe(false);
-  });
-});
-
-describe('sendFailureWarning', () => {
-  it('appends the safe SMTP reason: step and reply code only', () => {
-    expect(
-      sendFailureWarning(
-        'email_verification',
-        'user-1',
-        new SmtpSendError({
-          kind: 'unexpected_reply',
-          step: 'rcpt_to',
-          code: 550,
-        }),
-      ),
-    ).toBe(
-      'Sending the email_verification email to user user-1 failed (SMTP rcpt_to failed with reply 550); not retried.',
-    );
-  });
-
-  it('never appends any other error, which can quote the address or the token', () => {
-    const reason = new Error('fake failure for frieren@example.test token=abc');
-
-    expect(sendFailureWarning('sign_up_notice', null, reason)).toBe(
-      'Sending the sign_up_notice email to a registered account failed; not retried.',
-    );
   });
 });

@@ -11,6 +11,7 @@ import {
   SentryAuthCleanupAlerts,
 } from './auth-cleanup.scheduler';
 import { AuthCleanupService } from './auth-cleanup.service';
+import { AuthEmailDispatcher } from './auth-email-dispatcher';
 import { AuthRateLimiter } from './auth-rate-limiter';
 import { AuthSecrets, EnvironmentAuthSecrets } from './auth-secrets';
 import { CredentialGuard } from './credential.guard';
@@ -48,6 +49,7 @@ import { UsernameAvailabilityController } from './username-availability.controll
     SignInService,
     SignUpService,
     EmailVerificationService,
+    AuthEmailDispatcher,
     {
       provide: EmailSender,
       inject: [ConfigService, Clock, Random],

@@ -308,6 +308,7 @@ export {
   meetsSignUpPasswordRule,
   PASSWORD_MIN,
   PASSWORD_RAW_MAX,
+  PASSWORD_RESET_LINK,
   signUpPasswordRules,
   USERNAME_PATTERN,
 } from './auth';

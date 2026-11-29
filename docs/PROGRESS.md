@@ -1,23 +1,23 @@
 # Progress (handoff)
 Rewritten at the end of every session by `/ship` or `/wrap`. Max ~40 lines. Read this first; don't re-explore the repo.
-Updated: 2026-11-29 (OTA-186 slice 1)
+Updated: 2026-11-29 (OTA-140 slice 1a, OTA-186 folded)
 ## Current milestone
-W5 My List, after W4 Accounts (OTA-139, Done in Linear 2026-11-29). Done: catalog list API (OTA-135, 177, 190), OTA-137 slice 1, OTA-136 Home slice 1, OTA-184 slice 1 (ADR 0017), OTA-189 A–C, OTA-139 slices 1a–1f-vii-b, OTA-207 throttle for Server Action POSTs (#135, #145, #146), OTA-212 design (#158), OTA-223 verify throttle (#157), OTA-197, 199–204, earlier W3/W7 slices.
+W5 My List, after W4 Accounts (OTA-139, Done in Linear 2026-11-29). OTA-186 (local mail, Mailpit) Done in Linear: slice 1 merged as #163.
+Done: catalog list API (OTA-135, 177, 190), OTA-137 slice 1, OTA-136 Home slice 1, OTA-184 slice 1 (ADR 0017), OTA-189 A–C, OTA-139 slices 1a–1f-vii-b, OTA-186 slice 1 (#163), OTA-207 throttle for Server Action POSTs (#135, #145, #146), OTA-212 design (#158), OTA-223 verify throttle (#157), OTA-197, 199–204, earlier W3/W7 slices.
 ## Last session
-OTA-186 slice 1 (this PR, `chore/OTA-186-mailpit-seed`): Mailpit in docker-compose (`axllent/mailpit:v1.29.2`, loopback, started by `pnpm db:up`), `EMAIL_PROVIDER` (console | smtp; smtp refused at boot in production), `MAILPIT_SMTP_PORT`, `WEB_PUBLIC_URL` required for smtp outside production, `LoopbackSmtpEmailSender` (node:net, no new dependency), `emailSenderFor` allowlist, sign-up `dispatch` warning carries the SMTP step/code. Fable code and security reviews: no Critical. Details in `docs/progress/OTA-186.md`.
-Merged: #158 (OTA-212 design), #157 (OTA-223), #156 (1f-vii-a), #155, #154, #153, #152, #151, #150, #149 (OTA-222), #148, #147, OTA-217 (#144), OTA-205-a (#137), OTA-206 (#139).
+OTA-140 slice 1a (`feat/OTA-140-password-reset`): ADR 0021 plan (4 PRs: 1a groundwork, 1b request, 1c check, 1d confirm). `AuthEmailDispatcher` is the only holder of `EmailSender` (source-scan spec). `password_reset` mail kind with dev SMTP template; `PASSWORD_RESET_LINK` in shared-types. No route, no schema change. Details in `docs/progress/OTA-140.md`.
 ## In progress
-- OTA-186: slice 1 in this PR; not tried against a real Mailpit (no Docker in the cloud run); integration suite runs in CI only. Slice 2 is the seed.
+- OTA-140: slice 1a on its branch; 1b next. Gates for any real sender are in Blockers.
 - Autopilot drafts #159 (OTA-224), #160 (OTA-220), #161 (OTA-209): waiting for Fable code and security review (autopilot merges only with no Critical, OTA-202).
-- OTA-139 closed. Follow-up vii-c: typed email on `/auth/verify/expired` and on check-email once the flash is gone. Beta checks: pre-hydration POST answers with the state and carries `Origin`; VoiceOver/NVDA read `sent`.
+- OTA-139 follow-up vii-c: typed email on `/auth/verify/expired` and on check-email once the flash is gone. Beta checks: pre-hydration POST answers with the state and carries `Origin`; VoiceOver/NVDA read `sent`.
 - OTA-213 build (error pages, design in #158); OTA-226 Minors from OTA-223; OTA-205 (High): 205-b and 205-c; OTA-214 slice B on its branch; OTA-215 web slice waits on OTA-216.
 ## Next 3 tasks
-1. OTA-186 slice 2: `pnpm db:seed` (branch `chore/OTA-186-b-seed`).
-2. OTA-140 password reset (unblocked by OTA-139).
-3. Fable code and security reviews for #159, #160, #161.
-Later: OTA-205 205-b / 205-c; OTA-197 leftovers (Vercel firewall rule, forged `X-Forwarded-For` spoof check on a preview); OTA-136 slices 2–4; OTA-147 `/contact` (needs an email provider); OTA-207 beta gate after deploy (Farouk: 200 sign-out POSTs in 50 s; more than 60 passing means several instances); OTA-216 (needs-human, live AniList run, re-record OTA-215 fixtures); OTA-209 (pin image URLs); OTA-213 mascot name for Farouk; OTA-198 `claimsSlugs` gate; OTA-137 slice 2; OTA-182 slice 2b; OTA-194 (shared `currentSeason`). Launch gate: DPAs, OTA-180/181/179, contact mailbox, OTA-107.
+1. OTA-140 slice 1b, the request route (`feat/OTA-140-b-reset-request`). Integration specs edited, not run in the cloud (CI runs them). Merge-order risk with #159 (`PER_IPV6_SITE_LIMITS`, `settle()` call sites).
+2. Fable code and security reviews for #159, #160, #161.
+3. OTA-213 error pages build.
+Later: OTA-186 slice 2 `pnpm db:seed` (branch `chore/OTA-186-b-seed`: guarded seed module, `member@` and `member2@otakuleague.test`); OTA-186 follow-ups: pin Mailpit digest, Dependabot docker-compose ecosystem, move API `WEB_PUBLIC_URL` rule into shared-types before production email links; OTA-205 205-b / 205-c; OTA-197 leftovers (Vercel firewall rule, forged `X-Forwarded-For` spoof check on a preview); OTA-136 slices 2–4; OTA-147 `/contact` (needs an email provider); OTA-207 beta gate after deploy; OTA-216 (needs-human, live AniList run, re-record OTA-215 fixtures); OTA-209 (pin image URLs); OTA-213 mascot name for Farouk; OTA-198 `claimsSlugs` gate; OTA-137 slice 2; OTA-182 slice 2b; OTA-194 (shared `currentSeason`). Launch gate: DPAs, OTA-180/181/179, contact mailbox, OTA-107.
 ## Blockers
-- Email sender on Railway: needs Resend and DNS (Farouk, OTA-178), OTA-224 and the ADR 0020 email budget in `dispatch` (5 per address per 24 h, etc.) first. Do not configure it until Farouk answers.
+- Email sender on Railway: needs Resend and DNS (Farouk, OTA-178), OTA-224, the ADR 0020 email budget in `dispatch` (5 per address per 24 h, etc.), and ADR 0021 gates (a)–(e) first. Do not configure until Farouk answers.
 - `WEB_PUBLIC_URL` must equal the live origin (Origin guard); /auth must never get `Referrer-Policy: no-referrer`. Farouk confirms Vercel Production is `https://beta.otakuleague.com` (Preview has none) before 1f-iii deploys; runtime-proof checkpoint 2026-11-23.
 - Before 1f-iii-b deploys: a forwarded Server Action hop (`x-action-forwarded`) is refused; `x-forwarded-for` is the visitor's (also on post-redirect prefetch: API `X-Client-Ip`); Vercel system env vars stay exposed.
 - `AUTH_HMAC_KEY` on Railway (API): `[A-Za-z0-9_-]{43,128}`, distinct from every `INTERNAL_API_KEY*`; boot fails without it. `SHOW timezone` on Railway's Postgres must be UTC (OTA-200).

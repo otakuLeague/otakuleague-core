@@ -30,12 +30,12 @@ import {
   SIGN_UP_LIMITED_MESSAGE,
   USERNAME_TAKEN_MESSAGE,
 } from './auth.controller';
+import { AuthEmailDispatcher } from './auth-email-dispatcher';
 import { COMMON_PASSWORD_MESSAGE } from './common-passwords';
 import { CLIENT_IP_REQUIRED_MESSAGE } from './credential.guard';
 import { type AuthEmail, EmailSender } from './email-sender';
 import { PasswordHasher } from './password-hasher';
 import { SESSION_TOKEN_PATTERN } from './session-rules';
-import { SignUpService } from './sign-up.service';
 import { hashAuthToken, SIGN_UP_CLOSED_MESSAGE } from './sign-up-rules';
 
 const NOW = new Date('2026-11-19T12:00:00.000Z');
@@ -107,7 +107,7 @@ describe('POST /auth/sign-up', () => {
   let app: INestApplication<App>;
   let prisma: PrismaService;
   let hasher: PasswordHasher;
-  let signUps: SignUpService;
+  let dispatcher: AuthEmailDispatcher;
 
   const signUp = (body: object, headers: Record<string, string> = WEB) =>
     request(app.getHttpServer()).post('/auth/sign-up').set(headers).send(body);
@@ -173,7 +173,7 @@ describe('POST /auth/sign-up', () => {
   }
 
   async function sentAfterSettling(): Promise<AuthEmail[]> {
-    await signUps.settle();
+    await dispatcher.settle();
     return mail.sent;
   }
 
@@ -205,11 +205,11 @@ describe('POST /auth/sign-up', () => {
     });
     prisma = app.get(PrismaService);
     hasher = app.get(PasswordHasher);
-    signUps = app.get(SignUpService);
+    dispatcher = app.get(AuthEmailDispatcher);
   });
 
   beforeEach(async () => {
-    await signUps.settle();
+    await dispatcher.settle();
     await truncateAllTables(prisma);
     argon2.derives = 0;
     argon2.gate = null;
