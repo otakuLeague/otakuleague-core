@@ -454,6 +454,117 @@ describe('validateEnvironment: AUTH_HMAC_KEY (ADR 0015)', () => {
   );
 });
 
+describe('validateEnvironment: local mail (OTA-186, ADR 0020 Addendum)', () => {
+  const SMTP_ENVIRONMENT = {
+    ...VALID_ENVIRONMENT,
+    EMAIL_PROVIDER: 'smtp',
+    WEB_PUBLIC_URL: 'http://localhost:3000',
+  };
+
+  it('leaves EMAIL_PROVIDER unset and MAILPIT_SMTP_PORT at 1025 when missing or empty', () => {
+    // Missing means absent, as in process.env, where a variable is never undefined.
+    for (const config of [
+      VALID_ENVIRONMENT,
+      { ...VALID_ENVIRONMENT, EMAIL_PROVIDER: '', MAILPIT_SMTP_PORT: '' },
+    ]) {
+      const environment = validateEnvironment(config);
+      expect(environment.EMAIL_PROVIDER).toBeUndefined();
+      expect(environment.MAILPIT_SMTP_PORT).toBe(1025);
+    }
+  });
+
+  it.each(['development', 'test'])(
+    'accepts console and smtp in %s, and a MAILPIT_SMTP_PORT as a number',
+    (nodeEnvironment) => {
+      for (const provider of ['console', 'smtp']) {
+        const environment = validateEnvironment({
+          ...SMTP_ENVIRONMENT,
+          NODE_ENV: nodeEnvironment,
+          EMAIL_PROVIDER: provider,
+          MAILPIT_SMTP_PORT: '2525',
+        });
+        expect(environment.EMAIL_PROVIDER).toBe(provider);
+        expect(environment.MAILPIT_SMTP_PORT).toBe(2525);
+      }
+    },
+  );
+
+  it.each(['console', 'smtp', 'resend'])(
+    'refuses to boot in production with EMAIL_PROVIDER %s (N5), whatever the value',
+    (provider) => {
+      const message = validationMessage({
+        ...SMTP_ENVIRONMENT,
+        NODE_ENV: 'production',
+        EMAIL_PROVIDER: provider,
+      });
+
+      expect(message).toBe(
+        'Invalid environment configuration:\n  - EMAIL_PROVIDER is for local mail only; unset it in production (ADR 0020 N5)',
+      );
+      expect(redactText(message)).toBe(message);
+    },
+  );
+
+  it('boots in production with EMAIL_PROVIDER empty (KEY= in .env)', () => {
+    expect(
+      validateEnvironment({
+        ...VALID_ENVIRONMENT,
+        NODE_ENV: 'production',
+        EMAIL_PROVIDER: '',
+      }).EMAIL_PROVIDER,
+    ).toBeUndefined();
+  });
+
+  it('rejects an unknown EMAIL_PROVIDER in development', () => {
+    expect(
+      validationMessage({ ...VALID_ENVIRONMENT, EMAIL_PROVIDER: 'SMTP' }),
+    ).toBe(
+      'Invalid environment configuration:\n  - EMAIL_PROVIDER must be one of: console, smtp',
+    );
+  });
+
+  it.each([
+    ['0', 'MAILPIT_SMTP_PORT must be at least 1'],
+    ['65536', 'MAILPIT_SMTP_PORT must be at most 65535'],
+    ['abc', 'MAILPIT_SMTP_PORT must be an integer'],
+    ['10.5', 'MAILPIT_SMTP_PORT must be an integer'],
+  ])('rejects MAILPIT_SMTP_PORT %s', (port, problem) => {
+    expect(
+      validationMessage({ ...VALID_ENVIRONMENT, MAILPIT_SMTP_PORT: port }),
+    ).toBe(`Invalid environment configuration:\n  - ${problem}`);
+  });
+
+  it('requires an http(s) WEB_PUBLIC_URL with smtp', () => {
+    expect(
+      validationMessage({ ...SMTP_ENVIRONMENT, WEB_PUBLIC_URL: undefined }),
+    ).toBe('Invalid environment configuration:\n  - WEB_PUBLIC_URL is missing');
+    expect(
+      validationMessage({
+        ...SMTP_ENVIRONMENT,
+        WEB_PUBLIC_URL: 'localhost:3000',
+      }),
+    ).toBe(
+      'Invalid environment configuration:\n  - WEB_PUBLIC_URL must be an http(s) URL',
+    );
+  });
+
+  it.each(['development', 'production'])(
+    'leaves WEB_PUBLIC_URL unchecked without smtp in %s',
+    (nodeEnvironment) => {
+      for (const provider of [undefined, 'console']) {
+        const environment = validateEnvironment({
+          ...VALID_ENVIRONMENT,
+          NODE_ENV: nodeEnvironment,
+          EMAIL_PROVIDER:
+            nodeEnvironment === 'production' ? undefined : provider,
+          WEB_PUBLIC_URL: 'not a url',
+        });
+        expect(environment.WEB_PUBLIC_URL).toBe('not a url');
+      }
+    },
+  );
+});
+
 describe('isInsideRepo', () => {
   it('finds the monorepo root from the config module', () => {
     expect(isInsideRepo()).toBe(true);

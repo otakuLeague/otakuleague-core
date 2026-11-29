@@ -29,6 +29,16 @@ Check it works:
 - `curl localhost:3001/health` returns 200 `{"status":"ok",...}` (503 while Postgres is down or its session zone is not UTC).
 - http://localhost:3000 shows the API status.
 - Swagger UI at http://localhost:3001/docs.
+- Mailpit (local mail inbox, started by `pnpm db:up`): http://127.0.0.1:8025. With `EMAIL_PROVIDER=smtp` in `.env` (the default in `.env.example`), sign-up mail lands there instead of stdout.
+
+| What | URL |
+| --- | --- |
+| Web | http://localhost:3000 |
+| API | http://localhost:3001 |
+| Swagger UI | http://localhost:3001/docs |
+| Mailpit UI | http://127.0.0.1:8025 |
+
+A port already in use (1025 or 8025)? Set `MAILPIT_SMTP_PORT` or `MAILPIT_UI_PORT` in `.env`, then `pnpm db:up` again. Seed users arrive with OTA-186 slice 2.
 
 Stop with Ctrl+C, then `pnpm db:down` (keeps the data).
 

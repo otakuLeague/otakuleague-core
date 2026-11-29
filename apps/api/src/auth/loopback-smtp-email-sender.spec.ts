@@ -1,0 +1,421 @@
+import { createServer, type Server, type Socket } from 'node:net';
+import { setTimeout as delay } from 'node:timers/promises';
+import { redactText } from '@otakuleague/shared-types';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { FixedClock, SequentialRandom } from '../testing/test-app';
+import { normaliseIdentifier } from './credential-rules';
+import type { AuthEmail } from './email-sender';
+import {
+  LoopbackSmtpEmailSender,
+  parseReplies,
+  smtpDataOf,
+  SmtpSendError,
+  verificationLink,
+} from './loopback-smtp-email-sender';
+
+const TOKEN = 'fake-verification-token-'.padEnd(43, 'A');
+const ADDRESS = 'frieren@example.test';
+const VERIFICATION: AuthEmail = {
+  kind: 'email_verification',
+  to: normaliseIdentifier(ADDRESS),
+  username: 'Frieren',
+  token: TOKEN,
+};
+const NOTICE: AuthEmail = {
+  kind: 'sign_up_notice',
+  to: normaliseIdentifier(ADDRESS),
+};
+
+/** What the fake server writes back to one command line, in chunks; empty means silence. */
+type ReplyScript = (command: string) => readonly string[];
+
+const MAILPIT_LIKE: ReplyScript = (command) => {
+  if (command.startsWith('EHLO'))
+    return ['250-mailpit\r\n250-SIZE 0\r\n250 AUTH PLAIN\r\n'];
+  if (command === 'DATA') return ['354 go ahead\r\n'];
+  if (command === '.') return ['250 2.0.0 Ok: queued as fake\r\n'];
+  if (command === 'QUIT') return ['221 2.0.0 Bye\r\n'];
+  return ['250 2.1.0 Ok\r\n'];
+};
+
+interface FakeSmtp {
+  readonly port: number;
+  readonly connections: () => number;
+  readonly openSockets: () => number;
+  /** Command lines outside DATA, without CRLF. */
+  readonly commands: string[];
+  /** DATA lines as they came over the wire (dot-stuffed), without the terminator. */
+  readonly dataLines: string[];
+}
+
+const servers: Server[] = [];
+
+async function writeChunks(
+  socket: Socket,
+  chunks: readonly string[],
+): Promise<void> {
+  for (const [index, chunk] of chunks.entries()) {
+    // A pause between chunks, so the client gets them as separate reads.
+    if (index > 0) await delay(10);
+    if (!socket.destroyed) socket.write(chunk);
+  }
+}
+
+async function startFakeSmtp(
+  options: {
+    readonly greeting?: readonly string[];
+    readonly replyTo?: ReplyScript;
+    /** Destroys the connection after this command, without replying. */
+    readonly dropAfter?: string;
+  } = {},
+): Promise<FakeSmtp> {
+  const replyTo = options.replyTo ?? MAILPIT_LIKE;
+  let connections = 0;
+  const sockets = new Set<Socket>();
+  const commands: string[] = [];
+  const dataLines: string[] = [];
+  const server = createServer((socket) => {
+    connections += 1;
+    sockets.add(socket);
+    socket.on('close', () => sockets.delete(socket));
+    socket.on('error', () => undefined);
+    let buffer = '';
+    let inData = false;
+    let replies = writeChunks(
+      socket,
+      options.greeting ?? ['220 fake ESMTP\r\n'],
+    );
+    socket.on('data', (chunk: Buffer) => {
+      buffer += chunk.toString('latin1');
+      const lines = buffer.split('\r\n');
+      buffer = lines.pop() ?? '';
+      for (const line of lines) {
+        if (inData && line !== '.') {
+          dataLines.push(line);
+          continue;
+        }
+        if (!inData) commands.push(line);
+        inData = line === 'DATA';
+        if (line === options.dropAfter) {
+          socket.destroy();
+          return;
+        }
+        replies = replies.then(() => writeChunks(socket, replyTo(line)));
+      }
+    });
+  });
+  servers.push(server);
+  await new Promise<void>((resolve) => {
+    server.listen(0, '127.0.0.1', resolve);
+  });
+  const address = server.address();
+  if (address === null || typeof address === 'string')
+    throw new Error('no port');
+  return {
+    port: address.port,
+    connections: () => connections,
+    openSockets: () => sockets.size,
+    commands,
+    dataLines,
+  };
+}
+
+function senderFor(port: number, timeoutMs?: number): LoopbackSmtpEmailSender {
+  return new LoopbackSmtpEmailSender(
+    { port, webPublicUrl: 'http://localhost:3000', timeoutMs },
+    new FixedClock(new Date('2026-11-29T12:00:00Z')),
+    new SequentialRandom(),
+  );
+}
+
+async function failureOf(sending: Promise<void>): Promise<SmtpSendError> {
+  const error: unknown = await sending.then(
+    () => new Error('expected the send to fail'),
+    (reason: unknown) => reason,
+  );
+  if (!(error instanceof SmtpSendError)) throw error;
+  return error;
+}
+
+/** Never the address, the token or anything the server said; the log redaction leaves it as is. */
+function expectSafeMessage(error: SmtpSendError, serverText = ''): void {
+  for (const text of [error.message, String(error.stack)]) {
+    expect(text).not.toContain(ADDRESS);
+    expect(text).not.toContain(TOKEN);
+    if (serverText !== '') expect(text).not.toContain(serverText);
+  }
+  expect(redactText(error.message)).toBe(error.message);
+}
+
+afterEach(async () => {
+  await Promise.all(
+    servers.splice(0).map(
+      (server) =>
+        new Promise<void>((resolve) => {
+          server.close(() => {
+            resolve();
+          });
+        }),
+    ),
+  );
+});
+
+describe('LoopbackSmtpEmailSender', () => {
+  it('runs the whole dialogue and delivers the verify link, clickable and exact', async () => {
+    const smtp = await startFakeSmtp();
+
+    await senderFor(smtp.port).send(VERIFICATION);
+
+    expect(smtp.commands).toEqual([
+      'EHLO localhost',
+      'MAIL FROM:<no-reply@otakuleague.test>',
+      `RCPT TO:<${ADDRESS}>`,
+      'DATA',
+      'QUIT',
+    ]);
+    expect(smtp.dataLines).toEqual([
+      'From: OtakuLeague dev <no-reply@otakuleague.test>',
+      `To: <${ADDRESS}>`,
+      'Subject: Confirm your OtakuLeague email',
+      'Date: Sun, 29 Nov 2026 12:00:00 +0000',
+      'Message-ID: <00000000-0000-4000-8000-000000000001@otakuleague.test>',
+      'MIME-Version: 1.0',
+      'Content-Type: text/plain; charset=us-ascii',
+      'Content-Transfer-Encoding: 7bit',
+      '',
+      'Frieren,',
+      '',
+      'Confirm your email address to finish signing up:',
+      `http://localhost:3000/auth/verify?token=${TOKEN}`,
+      '',
+      'If you did not sign up, ignore this email.',
+    ]);
+    expect(smtp.connections()).toBe(1);
+    await vi.waitFor(() => {
+      expect(smtp.openSockets()).toBe(0);
+    });
+  });
+
+  it('sends a token-less kind without any token or verify link', async () => {
+    const smtp = await startFakeSmtp();
+
+    await senderFor(smtp.port).send(NOTICE);
+
+    const message = smtp.dataLines.join('\n');
+    expect(message).toContain(
+      'Subject: Someone tried to sign up with your email',
+    );
+    expect(message).not.toContain('/auth/verify');
+    expect(message).not.toContain('token');
+  });
+
+  it('reads multi-line replies, and replies split across reads', async () => {
+    const smtp = await startFakeSmtp({
+      greeting: ['22', '0-fake\r\n220', ' ready\r\n'],
+      replyTo: (command) =>
+        command.startsWith('EHLO')
+          ? ['250-fake\r\n', '250-PIPELINING\r\n250 SMTP', 'UTF8\r\n']
+          : MAILPIT_LIKE(command),
+    });
+
+    await senderFor(smtp.port).send(VERIFICATION);
+
+    expect(smtp.commands.at(-1)).toBe('QUIT');
+  });
+
+  it('doubles a leading dot, so a line of the mail never ends DATA early', async () => {
+    const smtp = await startFakeSmtp();
+
+    await senderFor(smtp.port).send({ ...VERIFICATION, username: '.hack' });
+
+    expect(smtp.dataLines).toContain('..hack,');
+    expect(smtp.dataLines).not.toContain('.hack,');
+    expect(smtp.commands).toEqual(expect.arrayContaining(['DATA', 'QUIT']));
+  });
+
+  it('rejects a 550 with the step and the code only, never the address, token or server text', async () => {
+    const serverText = `no such user ${ADDRESS} ${TOKEN}`;
+    const smtp = await startFakeSmtp({
+      replyTo: (command) =>
+        command.startsWith('RCPT')
+          ? [`550 5.1.1 ${serverText}\r\n`]
+          : MAILPIT_LIKE(command),
+    });
+
+    const error = await failureOf(senderFor(smtp.port).send(VERIFICATION));
+
+    expect(error.failure).toEqual({
+      kind: 'unexpected_reply',
+      step: 'rcpt_to',
+      code: 550,
+    });
+    expect(error.message).toBe('SMTP rcpt_to failed with reply 550');
+    expectSafeMessage(error, serverText);
+    expect(smtp.commands).not.toContain('DATA');
+    await vi.waitFor(() => {
+      expect(smtp.openSockets()).toBe(0);
+    });
+  });
+
+  it('gives up on a silent server after the timeout and closes the connection', async () => {
+    const smtp = await startFakeSmtp({ greeting: [] });
+
+    const error = await failureOf(senderFor(smtp.port, 50).send(VERIFICATION));
+
+    expect(error.failure).toEqual({ kind: 'timed_out', step: 'greeting' });
+    expectSafeMessage(error);
+    await vi.waitFor(() => {
+      expect(smtp.openSockets()).toBe(0);
+    });
+  });
+
+  it('times out at the step that got no answer', async () => {
+    const smtp = await startFakeSmtp({
+      replyTo: (command) => (command === 'DATA' ? [] : MAILPIT_LIKE(command)),
+    });
+
+    const error = await failureOf(senderFor(smtp.port, 200).send(VERIFICATION));
+
+    expect(error.failure).toEqual({ kind: 'timed_out', step: 'data' });
+  });
+
+  it('rejects when nothing listens on the port', async () => {
+    const smtp = await startFakeSmtp();
+    await new Promise<void>((resolve) => {
+      servers.pop()?.close(() => {
+        resolve();
+      });
+    });
+
+    const error = await failureOf(senderFor(smtp.port).send(VERIFICATION));
+
+    expect(error.failure).toEqual({
+      kind: 'connection_failed',
+      step: 'greeting',
+    });
+    expectSafeMessage(error);
+  });
+
+  it('rejects when the server hangs up mid-dialogue', async () => {
+    const smtp = await startFakeSmtp({
+      dropAfter: 'MAIL FROM:<no-reply@otakuleague.test>',
+    });
+
+    const error = await failureOf(senderFor(smtp.port).send(VERIFICATION));
+
+    expect(error.failure).toEqual({
+      kind: 'connection_closed',
+      step: 'mail_from',
+    });
+  });
+
+  it('rejects a reply that is not SMTP', async () => {
+    const smtp = await startFakeSmtp({
+      greeting: ['HTTP/1.1 400 Bad Request\r\n'],
+    });
+
+    const error = await failureOf(senderFor(smtp.port).send(VERIFICATION));
+
+    expect(error.failure).toEqual({
+      kind: 'malformed_reply',
+      step: 'greeting',
+    });
+  });
+
+  it.each([
+    ['a CR LF', 'fri\r\neren@example.test'],
+    ['a bare LF', 'frieren@example.test\nRCPT TO:<eve@example.test'],
+    ['angle brackets', 'frieren@example.test>,<eve@example.test'],
+    ['a non-ASCII letter', 'frieren@exämple.test'],
+    ['no @', 'frieren.example.test'],
+  ])(
+    'refuses an address with %s before connecting (zero connections)',
+    async (_, to) => {
+      const smtp = await startFakeSmtp();
+
+      const error = await failureOf(
+        senderFor(smtp.port).send({
+          ...VERIFICATION,
+          to: normaliseIdentifier(to),
+        }),
+      );
+
+      expect(error.failure).toEqual({ kind: 'unsafe_recipient' });
+      expect(error.message).not.toContain('eve@');
+      expect(smtp.connections()).toBe(0);
+    },
+  );
+
+  it.each([
+    [
+      'a CR LF dot line (SMTP smuggling)',
+      'Frieren\r\n.\r\nMAIL FROM:<eve@example.test>',
+    ],
+    ['a non-ASCII letter', 'Frïeren'],
+  ])(
+    'refuses a mail with %s before connecting (zero connections)',
+    async (_, username) => {
+      const smtp = await startFakeSmtp();
+
+      const error = await failureOf(
+        senderFor(smtp.port).send({ ...VERIFICATION, username }),
+      );
+
+      expect(error.failure).toEqual({ kind: 'unsafe_message' });
+      expectSafeMessage(error);
+      expect(smtp.connections()).toBe(0);
+    },
+  );
+});
+
+describe('parseReplies', () => {
+  it('gives one code per complete reply, the last line of a multi-line one', () => {
+    expect(parseReplies('250-a\r\n250-b\r\n250 c\r\n354 go\r\n')).toEqual({
+      kind: 'parsed',
+      codes: [250, 354],
+      rest: '',
+    });
+  });
+
+  it('keeps an unfinished line for the next read', () => {
+    expect(parseReplies('250-a\r\n25')).toEqual({
+      kind: 'parsed',
+      codes: [],
+      rest: '25',
+    });
+    expect(parseReplies('221\r\n')).toEqual({
+      kind: 'parsed',
+      codes: [221],
+      rest: '',
+    });
+  });
+
+  it.each([
+    ['text', 'hello\r\n'],
+    ['a short code', '25 ok\r\n'],
+    ['an over-long line', `250 ${'a'.repeat(2_048)}\r\n`],
+    ['an over-long unfinished line', `250 ${'a'.repeat(2_048)}`],
+  ])('calls %s malformed', (_, buffer) => {
+    expect(parseReplies(buffer)).toEqual({ kind: 'malformed' });
+  });
+});
+
+describe('smtpDataOf', () => {
+  it('joins with CRLF, doubles each leading dot and ends with the lone dot', () => {
+    expect(smtpDataOf(['a', '.b', '..c', ''])).toBe(
+      'a\r\n..b\r\n...c\r\n\r\n.',
+    );
+  });
+});
+
+describe('verificationLink', () => {
+  it.each([
+    'http://localhost:3000',
+    'http://localhost:3000/',
+    'http://user:secret@localhost:3000/some/path?x=1#y',
+  ])('keeps the origin of %s only', (webPublicUrl) => {
+    expect(verificationLink(webPublicUrl, TOKEN)).toBe(
+      `http://localhost:3000/auth/verify?token=${TOKEN}`,
+    );
+  });
+});

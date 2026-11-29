@@ -1,13 +1,16 @@
 import { Logger } from '@nestjs/common';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { FixedClock, SequentialRandom } from '../testing/test-app';
 import { normaliseIdentifier } from './credential-rules';
 import {
   type AuthEmail,
   ClosedEmailSender,
   CONSOLE_EMAIL_PREFIX,
   ConsoleEmailSender,
+  type EmailSenderSettings,
   emailSenderFor,
 } from './email-sender';
+import { LoopbackSmtpEmailSender } from './loopback-smtp-email-sender';
 
 const VERIFICATION: AuthEmail = {
   kind: 'email_verification',
@@ -17,20 +20,79 @@ const VERIFICATION: AuthEmail = {
 };
 
 describe('emailSenderFor', () => {
-  it('never gives production the console sender: sign-up stays closed (ADR 0020 N5)', () => {
-    const sender = emailSenderFor('production');
+  const clock = new FixedClock(new Date('2026-11-29T12:00:00Z'));
+  const random = new SequentialRandom();
+  const senderFor = (
+    nodeEnv: EmailSenderSettings['nodeEnv'],
+    provider: EmailSenderSettings['provider'],
+  ) =>
+    emailSenderFor(
+      {
+        nodeEnv,
+        provider,
+        smtpPort: 1025,
+        webPublicUrl: 'http://localhost:3000',
+      },
+      clock,
+      random,
+    );
 
-    expect(sender).toBeInstanceOf(ClosedEmailSender);
-    expect(sender).not.toBeInstanceOf(ConsoleEmailSender);
-    expect(sender.canSend()).toBe(false);
+  // Every provider value against every NODE_ENV: only development + smtp reaches Mailpit.
+  it.each([
+    ['development', undefined, ConsoleEmailSender],
+    ['development', 'console', ConsoleEmailSender],
+    ['development', 'smtp', LoopbackSmtpEmailSender],
+    ['test', undefined, ConsoleEmailSender],
+    ['test', 'console', ConsoleEmailSender],
+    ['test', 'smtp', ConsoleEmailSender],
+    ['production', undefined, ClosedEmailSender],
+    ['production', 'console', ClosedEmailSender],
+    ['production', 'smtp', ClosedEmailSender],
+  ] as const)(
+    'picks the sender for %s with EMAIL_PROVIDER %s',
+    (nodeEnv, provider, expected) => {
+      expect(senderFor(nodeEnv, provider)).toBeInstanceOf(expected);
+    },
+  );
+
+  it.each([undefined, 'console', 'smtp'] as const)(
+    'never lets production send, with EMAIL_PROVIDER %s: sign-up stays closed (ADR 0020 N5)',
+    (provider) => {
+      const sender = senderFor('production', provider);
+
+      expect(sender.canSend()).toBe(false);
+      expect(sender).not.toBeInstanceOf(ConsoleEmailSender);
+      expect(sender).not.toBeInstanceOf(LoopbackSmtpEmailSender);
+    },
+  );
+
+  it.each([
+    ['development', undefined],
+    ['development', 'console'],
+    ['development', 'smtp'],
+    ['test', 'smtp'],
+  ] as const)('can send in %s with EMAIL_PROVIDER %s', (nodeEnv, provider) => {
+    expect(senderFor(nodeEnv, provider).canSend()).toBe(true);
   });
 
-  it.each(['development', 'test'] as const)('prints mail in %s', (nodeEnv) => {
-    const sender = emailSenderFor(nodeEnv);
+  it.each([undefined, '', 'localhost:3000', 'ftp://localhost'])(
+    'stays closed for smtp in development with WEB_PUBLIC_URL %O, never a silent console',
+    (webPublicUrl) => {
+      const sender = emailSenderFor(
+        {
+          nodeEnv: 'development',
+          provider: 'smtp',
+          smtpPort: 1025,
+          webPublicUrl,
+        },
+        clock,
+        random,
+      );
 
-    expect(sender).toBeInstanceOf(ConsoleEmailSender);
-    expect(sender.canSend()).toBe(true);
-  });
+      expect(sender).toBeInstanceOf(ClosedEmailSender);
+      expect(sender.canSend()).toBe(false);
+    },
+  );
 });
 
 describe('ConsoleEmailSender', () => {

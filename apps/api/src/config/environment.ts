@@ -125,6 +125,15 @@ const BOOLEAN_STRINGS = ['true', 'false'] as const;
 
 const NODE_ENVIRONMENTS = ['development', 'test', 'production'] as const;
 
+const EMAIL_PROVIDERS = ['console', 'smtp'] as const;
+
+/** Mailpit's own SMTP port (OTA-186), the one docker-compose binds when MAILPIT_SMTP_PORT is unset. */
+export const DEFAULT_MAILPIT_SMTP_PORT = 1025;
+
+function isProduction(environment: unknown): boolean {
+  return variableOf(environment, 'NODE_ENV') === 'production';
+}
+
 export class EnvironmentVariables {
   @IsIn(NODE_ENVIRONMENTS, {
     message: `NODE_ENV must be one of: ${NODE_ENVIRONMENTS.join(', ')}`,
@@ -296,6 +305,43 @@ export class EnvironmentVariables {
     { message: `AUTH_HMAC_KEY ${INTERNAL_API_KEY_RULE}` },
   )
   readonly AUTH_HMAC_KEY?: string;
+
+  // Local mail only (OTA-186, ADR 0020 Addendum): "smtp" sends to Mailpit in development, unset or
+  // "console" prints to stdout. Any value refuses the boot in production, which stays closed (N5).
+  // Bottom-up, like PORT: production reports only that, whatever the value.
+  @IsIn(EMAIL_PROVIDERS, {
+    message: `EMAIL_PROVIDER must be one of: ${EMAIL_PROVIDERS.join(', ')}`,
+  })
+  @IsOptional()
+  @ValidateBy(
+    {
+      name: 'notInProduction',
+      validator: { validate: (_, args) => !isProduction(args?.object) },
+    },
+    {
+      message:
+        'EMAIL_PROVIDER is for local mail only; unset it in production (ADR 0020 N5)',
+    },
+  )
+  readonly EMAIL_PROVIDER?: (typeof EMAIL_PROVIDERS)[number];
+
+  // Mailpit's SMTP port on 127.0.0.1, read only by the smtp provider. Bottom-up, like PORT.
+  @Min(1, { message: 'MAILPIT_SMTP_PORT must be at least 1' })
+  @Max(65535, { message: 'MAILPIT_SMTP_PORT must be at most 65535' })
+  @IsInt({ message: 'MAILPIT_SMTP_PORT must be an integer' })
+  readonly MAILPIT_SMTP_PORT: number = DEFAULT_MAILPIT_SMTP_PORT;
+
+  // The web's origin, which the verify link starts with. Checked, and required, only for the smtp
+  // provider (never in production, where that provider refuses the boot); the web validates its own.
+  @ValidateIf(
+    (environment: EnvironmentVariables) =>
+      environment.EMAIL_PROVIDER === 'smtp',
+  )
+  @ValidateBy(
+    { name: 'isHttpUrl', validator: { validate: isHttpUrl } },
+    { message: 'WEB_PUBLIC_URL must be an http(s) URL' },
+  )
+  readonly WEB_PUBLIC_URL?: string;
 }
 
 // Messages name the variable and the rule, never the value: DATABASE_URL holds a password.
