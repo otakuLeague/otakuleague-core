@@ -227,6 +227,10 @@
   --tone: var(--accent-ink);
   --icon: 'i';
 }
+.au-alert[data-tone='ok'] {
+  --tone: var(--good);
+  --icon: '✓';
+}
 
 /* Submit: full width, 48px; pending keeps the primary look and its width, and adds a spinner. */
 .au-btn {
@@ -238,6 +242,11 @@
   background: var(--accent);
   color: var(--on-accent);
   cursor: progress;
+}
+.ol-btn--secondary.au-btn[aria-disabled='true'] {
+  background: var(--surface-2);
+  color: var(--ink);
+  border-color: var(--border);
 }
 .au-spin {
   inline-size: 16px;
@@ -294,6 +303,14 @@
 .au-email {
   color: var(--ink);
   overflow-wrap: anywhere;
+}
+/* Resend email (OTA-139 1f-vii-b): no gap, so the empty status region under the button takes no room. */
+.au-resend {
+  display: flex;
+  flex-direction: column;
+}
+.au-resend .au-alert {
+  margin-block-start: var(--space-4);
 }
 .au-hint {
   margin: 0;

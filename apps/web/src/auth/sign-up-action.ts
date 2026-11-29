@@ -20,7 +20,7 @@ import { isSameOrigin, readWebPublicUrl } from './web-public-url';
 
 /**
  * The sign-up form's Server Action (ADR 0015 Addenda 1f-v and 1f-v2): at most one credential call,
- * then `ol_signup` (the binding, ADR 0020), `ol_flash` (the address, display only) and "Check your
+ * then `ol_signup` (the binding, ADR 0020), `ol_flash` (the address: shown, and the resend target) and "Check your
  * email", or a form state that never echoes what was typed. Like `signInAction`: a preview, then
  * `isSameOrigin` before the form is read (sign-up CSRF: a foreign page must not plant its binding
  * here), the previous state ignored (a client can forge it), only a fault or `client_ip_unknown`

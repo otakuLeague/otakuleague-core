@@ -97,6 +97,16 @@ export const EMAIL_VERIFICATION_LINK = {
   tokenParam: 'token',
 } as const;
 
+/**
+ * The mailed password-reset link (ADR 0021), built like `EMAIL_VERIFICATION_LINK`. Only the dev
+ * mail uses it until the web slice serves `path`, which may rename it. The token alone sets a new
+ * password, so the web must keep it out of request logs before a real sender exists.
+ */
+export const PASSWORD_RESET_LINK = {
+  path: '/auth/reset',
+  tokenParam: 'token',
+} as const;
+
 /** POST /auth/email-verification/confirm body (ADR 0020 Addendum 1e-ii). Sent only by the web server. */
 export interface EmailVerificationConfirmRequest {
   /** The emailed token, as the link carried it; at most 128 characters. */

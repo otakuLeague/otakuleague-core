@@ -139,7 +139,7 @@ Added 2026-11-19 with the 1e-ii plan. It closes the pre-hijack gate, replaces th
 | C4 | Abuse bound: confirm 10 per IP per 15 min, at most 1 argon2 verification per request, and at most 10 password checks per pending account per hour from any number of IPs (at most 240 guesses in its 24 h). Resend 10 per IP per hour, 0 hashes. A refused request costs 1 upsert. |
 | C5 | Lock time: argon2 never runs inside a transaction; confirm is at most 3 statements and resend 2, each on a primary key or unique index, locks in the order `app_user`, `auth_token` (the cleanup's order). |
 
-**Gate decision: the path without a matching binding asks for the password** (the first of the two options in the Gate). The pending hash is activated only by a request that proves both the mailbox (the token) and the submit that wrote that hash (its binding, or its password), so the owner's click can activate neither a stranger's pre-registration nor a re-submit made while the account was pending, and a member who confirms on another device can sign in at once. Voiding the hash instead needs the reset flow (OTA-140, not built) before that member can sign in, and the owner's click would still make an account under the attacker's username permanent.
+**Gate decision: the path without a matching binding asks for the password** (the first of the two options in the Gate). Amended by [ADR 0021](0021-password-reset-api.md) Decision 7 (proposed): a password reset is a second way to confirm the email, with a new hash. The pending hash is activated only by a request that proves both the mailbox (the token) and the submit that wrote that hash (its binding, or its password), so the owner's click can activate neither a stranger's pre-registration nor a re-submit made while the account was pending, and a member who confirms on another device can sign in at once. Voiding the hash instead needs the reset flow (OTA-140, not built) before that member can sign in, and the owner's click would still make an account under the attacker's username permanent.
 
 - **The binding path needs no password.** Sign-up writes the hash and the token with its binding in one transaction and deletes the older tokens; resend copies the binding and never writes the hash. So a token's binding always belongs to the submit that wrote the current hash: the browser holding it typed that password.
 - **Attacker pre-registers the victim's address (H1).** The attacker holds the binding and the password, never the token. The victim holds the token only: `confirmation_required`, then 401 for any password the victim tries. Nothing is verified and the cleanup deletes the row after 24 h.
@@ -414,7 +414,7 @@ Added 2026-11-23: the sign-up half of the Gate item "a /48 tier for sign-up and 
   - a reserved-username deny list (done in the 1f gate, Addendum (1f gate));
   - UNIQUE(`user_id`, `purpose`) on `auth_token` (a migration), moved here from "Later migration" and due with 1e-ii-b: resend is the next writer of verification tokens, and the constraint makes "one live token per account" a database rule rather than a habit of each writer. Done in 1e-ii-b (migration `20261120120000_auth_token_one_per_purpose`);
   - a per-email cap on password guesses over 24 h on the confirm path without a binding (for example 30 per 24 h), so the hourly counter's 240-a-day ceiling becomes a hard 30;
-  - the email budget (5 per address per 24 h, 20 per IP per 24 h, a global cap) enforced in `dispatch` before any real `EmailSender` adapter lands, with a test that fails if `canSend()` can be true in production without it;
+  - the email budget (5 per address per 24 h, 20 per IP per 24 h, a global cap) enforced before any real `EmailSender` adapter lands, by an atomic `AuthEmailDispatcher.reserve` called before any token write ([ADR 0021](0021-password-reset-api.md) Decision 6; `dispatch` only sends), with a test that fails if `canSend()` can be true in production without it;
   - no API rollback below the 1e-ii-b build once sign-up is open: an older build's delete-then-insert meets the UNIQUE index and answers 500 (23505) to a re-submit of a pending email;
   - the web (1f) never retries resend by itself: a resend is not idempotent, each call kills the previous link;
   - a /48 tier for sign-up and sign-in (or a measured hash budget), so one IPv6 /48 cannot drive argon2 hashes from its 65,536 /64s (the accepted risk of Addendum (1f gate)). Sign-up half done (with resend), Addendum (OTA-224); the sign-in half remains open;
@@ -428,6 +428,15 @@ Added 2026-11-23: the sign-up half of the Gate item "a /48 tier for sign-up and 
 - No CAPTCHA, no retry of a failed send (ADR 0015 accepts both; the reserved-username list came with Addendum (1f gate)).
 
 **Too complicated?** The hold table and the two-step username check are both needed (Option A and N4). Left out on purpose: advisory locks, serializable retries, an outbox, extending the hold on resend, a provider variable before a provider exists.
+
+## Addendum (OTA-186: loopback SMTP sender)
+
+Added 2026-11-29. A development-only `EmailSender` that speaks SMTP to Mailpit, so a local sign-up can be completed from a real inbox.
+
+- It is not a "real adapter" under the Gate: nothing is delivered. The host is the constant 127.0.0.1 (never configurable), the port is `MAILPIT_SMTP_PORT`, and it is chosen only when `NODE_ENV=development` and `EMAIL_PROVIDER=smtp`. The verify link is built from `WEB_PUBLIC_URL`. Test env always uses the console sender.
+- Production is unchanged (N5): `canSend()` stays false for every `EMAIL_PROVIDER` value, and boot refuses `EMAIL_PROVIDER` set in production.
+- No new dependency: a hand-written `node:net` client (about 270 lines with its address and line checks and the message text). nodemailer was rejected because it would ship a production dependency that production never runs; Mailpit's HTTP send API was rejected because the ticket says SMTP and it would tie the adapter to Mailpit.
+- Compose runs `axllent/mailpit:v1.29.2` on 127.0.0.1 only, with `:-` port defaults so an old `.env` still starts. Its UI has no authentication: anyone on this machine can read the mail, verify tokens included, which is fine on a single-user development machine. The image is pinned by tag only and Dependabot does not watch `docker-compose.yml`, so its updates are manual (follow-up ticket).
 
 ## Learnings
 

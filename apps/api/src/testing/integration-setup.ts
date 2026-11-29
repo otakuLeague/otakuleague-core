@@ -24,6 +24,8 @@ process.env.INTERNAL_API_KEY_PREVIEW = '';
 process.env.INTERNAL_API_KEY_REQUIRED = '';
 // Same for the auth HMAC key (ADR 0015): unset outside production means a random key per process.
 process.env.AUTH_HMAC_KEY = '';
+// A local .env's EMAIL_PROVIDER=smtp must not reach tests (OTA-186); test always prints mail anyway.
+process.env.EMAIL_PROVIDER = '';
 
 beforeAll(async () => {
   const maintenance = connectMaintenance(templateUrl);

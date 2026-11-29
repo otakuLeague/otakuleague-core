@@ -32,6 +32,7 @@ import { Argon2id, type Argon2idInput } from './argon2id';
 import { CLIENT_IP_REQUIRED_MESSAGE } from './credential.guard';
 import { type AuthEmail, EmailSender } from './email-sender';
 import { AuthCleanupService } from './auth-cleanup.service';
+import { AuthEmailDispatcher } from './auth-email-dispatcher';
 import { AuthRateLimiter } from './auth-rate-limiter';
 import {
   AUTH_TOKEN_INVALID_MESSAGE,
@@ -42,7 +43,6 @@ import {
 import { PasswordHasher } from './password-hasher';
 import { SessionService } from './session.service';
 import { SESSION_IDLE_MS, SESSION_TOKEN_PATTERN } from './session-rules';
-import { SignUpService } from './sign-up.service';
 import { hashAuthToken, SIGN_UP_CLOSED_MESSAGE } from './sign-up-rules';
 
 const NOW = new Date('2026-11-19T12:00:00.000Z');
@@ -144,7 +144,7 @@ describe('POST /auth/email-verification', () => {
   let app: INestApplication<App>;
   let prisma: PrismaService;
   let hasher: PasswordHasher;
-  let signUps: SignUpService;
+  let dispatcher: AuthEmailDispatcher;
 
   const from = (ip: string): Record<string, string> => ({
     ...WEB,
@@ -166,7 +166,7 @@ describe('POST /auth/email-verification', () => {
       .set(from(ip))
       .send(body)
       .expect(202);
-    await signUps.settle();
+    await dispatcher.settle();
     const email = mail.sent.findLast(
       (sent) => sent.kind === 'email_verification' && sent.to === body.email,
     );
@@ -283,11 +283,11 @@ describe('POST /auth/email-verification', () => {
     });
     prisma = app.get(PrismaService);
     hasher = app.get(PasswordHasher);
-    signUps = app.get(SignUpService);
+    dispatcher = app.get(AuthEmailDispatcher);
   });
 
   beforeEach(async () => {
-    await signUps.settle();
+    await dispatcher.settle();
     await truncateAllTables(prisma);
     argon2.derives = 0;
     mail.sent.splice(0);
@@ -957,7 +957,7 @@ describe('POST /auth/email-verification', () => {
     async function verificationMails(): Promise<
       Extract<AuthEmail, { kind: 'email_verification' }>[]
     > {
-      await signUps.settle();
+      await dispatcher.settle();
       return mail.sent.filter(
         (sent): sent is Extract<AuthEmail, { kind: 'email_verification' }> =>
           sent.kind === 'email_verification',
@@ -1319,7 +1319,7 @@ describe('POST /auth/email-verification', () => {
         .mockImplementation(() => undefined);
 
       await resend({ email: 'member1@example.test' }).expect(202, {});
-      await signUps.settle();
+      await dispatcher.settle();
 
       expect(await prisma.authToken.count({ where: { userId } })).toBe(1);
       expect(warn).toHaveBeenCalledTimes(1);

@@ -1,0 +1,326 @@
+/* Error pages (OTA-212): 404, anime not found, error, 429. Built on tokens.css, components.css and
+   ../global-shell/shell.css. The mascot is inline SVG coloured only by theme tokens; the build
+   (see README.md) turns this into one component. */
+
+/* Proposed tokens for the one ambient loop (motion.md). The build adds them to tokens.css. */
+:root {
+  --dur-ambient: 3200ms;
+  --ease-ambient: cubic-bezier(0.37, 0, 0.63, 1);
+}
+
+/* ---------- Page block ---------- */
+.err {
+  max-width: 600px;
+  margin: 0 auto;
+  padding: var(--space-10) var(--space-6) var(--space-16);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+}
+.err__eyebrow {
+  margin: var(--space-6) 0 0;
+  color: var(--muted);
+  font: 600 13px/1 var(--font-mono);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.err h1 {
+  margin: var(--space-3) 0 var(--space-3);
+  color: var(--ink);
+  font: 700 36px/1.1 var(--font-display);
+  letter-spacing: -0.02em;
+  text-wrap: balance;
+}
+.err__lead {
+  margin: 0 0 var(--space-6);
+  max-width: 46ch;
+  color: var(--muted);
+  font: 400 17px/1.5 var(--font-sans);
+  text-wrap: pretty;
+}
+.err__lead strong {
+  color: var(--ink);
+  font-weight: 600;
+}
+.err__searchrow {
+  display: flex;
+  gap: var(--space-2);
+  width: 100%;
+  max-width: 480px;
+  margin: 0 0 var(--space-4);
+}
+/* The page's own search field. A page class, not the header's .sh-search: the app's shell.css
+   hides every .sh-search under 1100 px and 768 px. */
+.err-search {
+  flex: 1;
+  min-width: 0;
+}
+.err-search__field {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  height: 40px;
+  padding: 0 var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  background: color-mix(in oklab, var(--surface) 80%, transparent);
+  color: var(--muted);
+}
+.err-search__field:focus-within {
+  border-color: var(--accent-ink);
+  outline: 2px solid var(--accent-ink);
+  outline-offset: 2px;
+}
+.err-search input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font: 400 15px/1 var(--font-sans);
+  outline: none;
+}
+.err-search input::placeholder {
+  color: var(--muted);
+}
+.err__actions {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+.err__ref {
+  margin: var(--space-6) 0 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+.err__ref a {
+  color: var(--accent-ink);
+  /* globals.css removes link underlines; an inline link needs one besides colour. */
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+/* Focus rings in these rules use --accent-ink: --accent (mint) is 1.65:1 on the light ground. */
+.err__ref a:focus-visible {
+  outline: 2px solid var(--accent-ink);
+  outline-offset: 2px;
+  border-radius: var(--radius-sm);
+}
+
+/* 429 in context: the state is the anime page's <header> (only h1), TabsNav below it. */
+.anime-ctx {
+  max-width: 1280px;
+  margin: 0 auto;
+}
+.err--in-page {
+  padding-bottom: var(--space-10);
+}
+.anime-ctx__tabs {
+  margin: 0 var(--space-6);
+}
+.anime-ctx__note {
+  margin: 0;
+  padding: var(--space-6);
+  color: var(--muted);
+  font-size: 13px;
+  text-align: center;
+}
+
+/* ---------- Art slot: one replaceable block, 1:1, 200 px (160 px under 768 px) ---------- */
+.err-art {
+  flex: none;
+  width: 200px;
+  aspect-ratio: 1;
+}
+.err-art > svg,
+.err-art > img {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+/* The one ambient motion: the whole slot floats, so it survives a commissioned PNG/SVG. */
+@media (prefers-reduced-motion: no-preference) {
+  .err-art {
+    animation: err-float var(--dur-ambient) var(--ease-ambient) infinite alternate;
+  }
+}
+@keyframes err-float {
+  from {
+    transform: translateY(0);
+  }
+  to {
+    transform: translateY(-5px);
+  }
+}
+
+/* ---------- Mascot parts (tokens only, so it follows the theme) ---------- */
+.m-ga {
+  stop-color: var(--brand-a);
+}
+.m-gb {
+  stop-color: var(--brand-b);
+}
+.m-shadow {
+  fill: var(--ink);
+  opacity: 0.1;
+}
+.m-foot {
+  fill: color-mix(in oklab, var(--brand-b) 70%, var(--ground));
+}
+.m-limb {
+  fill: none;
+  stroke: color-mix(in oklab, var(--brand-a) 72%, var(--ground));
+  stroke-width: 9;
+  stroke-linecap: round;
+}
+.m-limb--b {
+  stroke: color-mix(in oklab, var(--brand-b) 72%, var(--ground));
+}
+.m-eye {
+  fill: var(--ground);
+}
+.m-line {
+  fill: none;
+  stroke: var(--ground);
+  stroke-width: 3.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.m-cheek {
+  fill: var(--neon-magenta);
+  opacity: 0.8;
+}
+.m-stem {
+  fill: none;
+  stroke: var(--brand-a);
+  stroke-width: 4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+/* Accent parts use --accent-ink: same mint in dark, deep teal in light (mint is 1.6:1 on cream). */
+.m-spark {
+  fill: var(--accent-ink);
+}
+.m-prop {
+  fill: var(--surface-2);
+  stroke: var(--muted);
+  stroke-width: 2.5;
+  stroke-linejoin: round;
+}
+.m-propline {
+  fill: none;
+  stroke: var(--muted);
+  stroke-width: 2.5;
+  stroke-linecap: round;
+}
+.m-mark {
+  fill: none;
+  stroke: var(--muted);
+  stroke-width: 4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.m-mark--x {
+  stroke: var(--bad);
+}
+.m-mark--sm {
+  stroke-width: 3.5;
+}
+.m-spark--dim {
+  opacity: 0.6;
+}
+.m-markdot {
+  fill: var(--muted);
+}
+.m-trail {
+  fill: none;
+  stroke: var(--accent-ink);
+  stroke-width: 2.5;
+  stroke-linecap: round;
+  stroke-dasharray: 4 5;
+}
+.m-lens {
+  fill: color-mix(in oklab, var(--surface) 35%, transparent);
+  stroke: var(--accent-ink);
+  stroke-width: 6;
+}
+.m-handle {
+  stroke: var(--muted);
+  stroke-width: 9;
+  stroke-linecap: round;
+}
+.m-sand {
+  fill: var(--accent-ink);
+}
+.m-orbit {
+  fill: none;
+  stroke: var(--muted);
+  stroke-width: 2;
+  stroke-dasharray: 3 6;
+  stroke-linecap: round;
+}
+.m-dot-a {
+  fill: var(--accent-ink);
+}
+.m-dot-b {
+  fill: var(--neon-magenta);
+}
+.m-dot-c {
+  fill: var(--xp-gold);
+}
+.m-step {
+  fill: var(--muted);
+  opacity: 0.5;
+}
+
+/* ---------- Mobile (< 768 px): a media query, like apps/web shell.css (the app has no container) ---------- */
+@media (max-width: 767.98px) {
+  .err {
+    padding: var(--space-6) var(--space-4) var(--space-10);
+  }
+  .err-art {
+    width: 160px;
+  }
+  .err__eyebrow {
+    margin-top: var(--space-4);
+  }
+  .err h1 {
+    font-size: 28px;
+  }
+  .err__lead {
+    font-size: 16px;
+  }
+  .err__actions {
+    flex-direction: column;
+    align-self: stretch;
+  }
+  .err__searchrow {
+    flex-direction: column;
+  }
+  .anime-ctx__tabs {
+    margin: 0 var(--space-4);
+  }
+  .err__actions .ol-btn,
+  .err__searchrow .ol-btn {
+    min-height: 44px;
+  }
+  .err-search__field {
+    height: 44px;
+  }
+}
+
+/* ---------- Mockup-only scaffolding ---------- */
+.demo-tag {
+  display: block;
+  padding: var(--space-4) var(--space-6) 0;
+  max-width: 1280px;
+  margin: 0 auto;
+  color: var(--muted);
+}
+.demo-cap--left {
+  text-align: left;
+}
+.err-foot-gap {
+  margin-top: var(--space-6);
+}

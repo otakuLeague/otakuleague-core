@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { Clock, Random } from '../common/clock-and-random.module';
 import type { EnvironmentVariables } from '../config/environment';
 import { PrismaModule } from '../prisma/prisma.module';
 import { Argon2id, NodeArgon2id } from './argon2id';
@@ -10,6 +11,7 @@ import {
   SentryAuthCleanupAlerts,
 } from './auth-cleanup.scheduler';
 import { AuthCleanupService } from './auth-cleanup.service';
+import { AuthEmailDispatcher } from './auth-email-dispatcher';
 import { AuthRateLimiter } from './auth-rate-limiter';
 import { AuthSecrets, EnvironmentAuthSecrets } from './auth-secrets';
 import { CredentialGuard } from './credential.guard';
@@ -47,11 +49,25 @@ import { UsernameAvailabilityController } from './username-availability.controll
     SignInService,
     SignUpService,
     EmailVerificationService,
+    AuthEmailDispatcher,
     {
       provide: EmailSender,
-      inject: [ConfigService],
-      useFactory: (config: ConfigService<EnvironmentVariables, true>) =>
-        emailSenderFor(config.get('NODE_ENV', { infer: true })),
+      inject: [ConfigService, Clock, Random],
+      useFactory: (
+        config: ConfigService<EnvironmentVariables, true>,
+        clock: Clock,
+        random: Random,
+      ) =>
+        emailSenderFor(
+          {
+            nodeEnv: config.get('NODE_ENV', { infer: true }),
+            provider: config.get('EMAIL_PROVIDER', { infer: true }),
+            smtpPort: config.get('MAILPIT_SMTP_PORT', { infer: true }),
+            webPublicUrl: config.get('WEB_PUBLIC_URL', { infer: true }),
+          },
+          clock,
+          random,
+        ),
     },
     AuthCleanupService,
     AuthCleanupScheduler,

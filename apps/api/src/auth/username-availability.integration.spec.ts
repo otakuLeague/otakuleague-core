@@ -24,10 +24,10 @@ import {
 import { truncateAllTables } from '../testing/test-database';
 import { Argon2id, type Argon2idInput } from './argon2id';
 import { USERNAME_TAKEN_MESSAGE } from './auth.controller';
+import { AuthEmailDispatcher } from './auth-email-dispatcher';
 import { AuthRateLimiter } from './auth-rate-limiter';
 import { CLIENT_IP_REQUIRED_MESSAGE } from './credential.guard';
 import { EmailSender } from './email-sender';
-import { SignUpService } from './sign-up.service';
 import { USERNAME_RULE_MESSAGE } from './sign-up-rules';
 import { AVAILABILITY_LIMITED_MESSAGE } from './username-availability.controller';
 
@@ -133,7 +133,7 @@ function seedHold(db: PrismaService, expiresAt: Date): Promise<unknown> {
 describe('GET /users/availability', () => {
   let app: INestApplication<App>;
   let prisma: PrismaService;
-  let signUps: SignUpService;
+  let dispatcher: AuthEmailDispatcher;
 
   const check = (query: string, headers: Record<string, string> = WEB) =>
     request(app.getHttpServer())
@@ -169,11 +169,11 @@ describe('GET /users/availability', () => {
       ],
     });
     prisma = app.get(PrismaService);
-    signUps = app.get(SignUpService);
+    dispatcher = app.get(AuthEmailDispatcher);
   });
 
   beforeEach(async () => {
-    await signUps.settle();
+    await dispatcher.settle();
     await truncateAllTables(prisma);
     argon2.derives = 0;
     mail.open = true;
@@ -184,7 +184,7 @@ describe('GET /users/availability', () => {
   });
 
   afterAll(async () => {
-    await signUps.settle();
+    await dispatcher.settle();
     await app.close();
   });
 
