@@ -63,12 +63,13 @@ describe('SIGN_IN_LIMITS', () => {
 });
 
 describe('PER_IP_LIMITS', () => {
-  it('pins the ADR 0015 numbers: sign-up 5 per IP per hour, confirm 10 per IP per 15 min, resend 10 per IP per hour, availability 60 per IP per minute', () => {
+  it('pins the ADR 0015 numbers: sign-up 5 per IP per hour, confirm 10 per IP per 15 min, resend 10 per IP per hour, availability 60 per IP per minute, reset request 10 per IP per hour', () => {
     expect(PER_IP_LIMITS).toEqual({
       'sign-up': { limit: 5, windowMs: 60 * 60_000 },
       'email-verification-confirm': { limit: 10, windowMs: 15 * 60_000 },
       'email-verification-resend': { limit: 10, windowMs: 60 * 60_000 },
       'username-availability': { limit: 60, windowMs: 60_000 },
+      'password-reset-request': { limit: 10, windowMs: 60 * 60_000 },
     });
   });
 
@@ -84,9 +85,10 @@ describe('PER_IP_LIMITS', () => {
 });
 
 describe('PER_IPV6_SITE_LIMITS', () => {
-  it('pins the ADR 0020 (1f gate) number: availability 120 per IPv6 /48 per minute', () => {
+  it('pins the ADR 0020 (1f gate) and ADR 0021 numbers: availability 120 per IPv6 /48 per minute, reset request 30 per /48 per hour', () => {
     expect(PER_IPV6_SITE_LIMITS).toEqual({
       'username-availability': { limit: 120, windowMs: 60_000 },
+      'password-reset-request': { limit: 30, windowMs: 60 * 60_000 },
     });
   });
 

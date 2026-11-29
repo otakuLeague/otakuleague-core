@@ -32,7 +32,7 @@ export function isEmailAddress(email: NormalisedIdentifier): boolean {
   return EMAIL_PATTERN.test(email);
 }
 
-/** Random bytes in a verification token and in a sign-up's bindingToken (ADR 0015). */
+/** Random bytes in a verification token and in a sign-up's bindingToken (ADR 0015), and a password-reset token (ADR 0021). */
 export const AUTH_TOKEN_BYTES = 32;
 
 /** What `auth_token` stores for a token and its binding: the SHA-256, never the token. */

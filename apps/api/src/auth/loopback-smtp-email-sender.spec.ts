@@ -28,7 +28,6 @@ const VERIFICATION: AuthEmail = {
 const RESET: AuthEmail = {
   kind: 'password_reset',
   to: normaliseIdentifier(ADDRESS),
-  username: 'Frieren',
   token: TOKEN,
 };
 const NOTICE: AuthEmail = {
@@ -228,29 +227,12 @@ describe('LoopbackSmtpEmailSender', () => {
       'Subject: Reset your OtakuLeague password',
     ]);
     expect(smtp.dataLines.slice(9)).toEqual([
-      'Frieren,',
-      '',
       'Choose a new password with this link. It works once and expires in one hour:',
       `http://localhost:3000/auth/reset?token=${TOKEN}`,
       '',
       'If you did not ask for this, ignore this email: your password has not changed.',
     ]);
     expect(smtp.dataLines.join('\n')).not.toContain('/auth/verify');
-  });
-
-  it('refuses a reset mail whose username could smuggle SMTP, before connecting', async () => {
-    const smtp = await startFakeSmtp();
-
-    const error = await failureOf(
-      senderFor(smtp.port).send({
-        ...RESET,
-        username: 'Frieren\r\n.\r\nMAIL FROM:<eve@example.test>',
-      }),
-    );
-
-    expect(error.failure).toEqual({ kind: 'unsafe_message' });
-    expectSafeMessage(error);
-    expect(smtp.connections()).toBe(0);
   });
 
   it('reads multi-line replies, and replies split across reads', async () => {

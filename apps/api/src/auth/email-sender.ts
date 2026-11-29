@@ -13,11 +13,13 @@ export type AuthEmail =
     }
   /** Someone signed up with the address of a registered account: its owner is told, nothing changes. */
   | { readonly kind: 'sign_up_notice'; readonly to: NormalisedIdentifier }
-  /** A reset link for the account of `to` (ADR 0021): the token alone sets a new password. */
+  /**
+   * A reset link for the account of `to` (ADR 0021): the token alone sets a new password. No
+   * username (amended 2026-11-29): the mail needs none, and it is the one member-chosen string.
+   */
   | {
       readonly kind: 'password_reset';
       readonly to: NormalisedIdentifier;
-      readonly username: string;
       readonly token: string;
     };
 

@@ -22,6 +22,8 @@ import { HashSlots } from './hash-slots';
 import { MeController } from './me.controller';
 import { PasswordHasher } from './password-hasher';
 import { PasswordRehasher } from './password-rehasher';
+import { PasswordResetController } from './password-reset.controller';
+import { PasswordResetService } from './password-reset.service';
 import { SessionGuard } from './session.guard';
 import { SessionService } from './session.service';
 import { SignInService } from './sign-in.service';
@@ -35,6 +37,7 @@ import { UsernameAvailabilityController } from './username-availability.controll
     AuthController,
     EmailVerificationController,
     UsernameAvailabilityController,
+    PasswordResetController,
   ],
   providers: [
     SessionService,
@@ -49,6 +52,7 @@ import { UsernameAvailabilityController } from './username-availability.controll
     SignInService,
     SignUpService,
     EmailVerificationService,
+    PasswordResetService,
     AuthEmailDispatcher,
     {
       provide: EmailSender,

@@ -117,8 +117,6 @@ function contentOf(
       return {
         subject: 'Reset your OtakuLeague password',
         body: [
-          `${email.username},`,
-          '',
           'Choose a new password with this link. It works once and expires in one hour:',
           tokenLink(PASSWORD_RESET_LINK, webPublicUrl, email.token),
           '',
