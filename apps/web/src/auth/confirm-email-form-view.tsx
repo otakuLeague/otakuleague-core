@@ -12,7 +12,8 @@ type ConfirmEmailFormViewProps = {
   readonly formAction: (formData: FormData) => void;
 };
 
-type AlertCopy = {
+/** An alert's copy and tone; the resend form's view uses it too. */
+export type AlertCopy = {
   readonly title: string;
   readonly detail: string;
   readonly tone: 'bad' | 'wait' | 'info';
