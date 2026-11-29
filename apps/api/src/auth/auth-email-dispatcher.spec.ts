@@ -13,7 +13,6 @@ import { SmtpSendError } from './loopback-smtp-email-sender';
 const RESET: AuthEmail = {
   kind: 'password_reset',
   to: normaliseIdentifier('frieren@example.test'),
-  username: 'Frieren',
   token: 'fake-reset-token',
 };
 const NOTICE: AuthEmail = {
