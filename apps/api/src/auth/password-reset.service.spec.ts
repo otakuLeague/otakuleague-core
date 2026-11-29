@@ -56,8 +56,8 @@ function setup(options: {
     ) => Promise<void>
   >((work) => work(tx));
   const hash = vi.fn(options.hash ?? (() => Promise.resolve(NEW_HASH)));
-  const revokeAll = vi.fn<(userId: string, tx: unknown) => Promise<void>>(
-    () => Promise.resolve(),
+  const revokeAll = vi.fn<(userId: string, tx: unknown) => Promise<void>>(() =>
+    Promise.resolve(),
   );
   // No mail dispatcher and no Random: a mail or a drawn token would throw here.
   const service = new PasswordResetService(
@@ -169,7 +169,10 @@ describe('PasswordResetService.confirmReset (ADR 0021 Decision 3)', () => {
       perIpHits(HMAC_KEY, 'password-reset-token', IP),
     );
     const at = NOW.toISOString();
-    expect(queryRaw.mock.calls[0]?.slice(1)).toEqual([hashAuthToken(TOKEN), at]);
+    expect(queryRaw.mock.calls[0]?.slice(1)).toEqual([
+      hashAuthToken(TOKEN),
+      at,
+    ]);
     expect(hash).toHaveBeenCalledExactlyOnceWith(NEW_PASSWORD);
     expect(transaction.mock.calls[0]?.[1]).toEqual({
       isolationLevel: 'ReadCommitted',

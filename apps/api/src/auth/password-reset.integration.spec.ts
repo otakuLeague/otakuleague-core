@@ -92,15 +92,20 @@ class GatedArgon2id extends Argon2id {
   derives = 0;
   private gate: Promise<void> | null = null;
 
+  private openGate: () => void = () => undefined;
+
   hold(): () => void {
-    let open: () => void = () => undefined;
     this.gate = new Promise<void>((resolve) => {
-      open = resolve;
+      this.openGate = resolve;
     });
-    return () => {
-      this.gate = null;
-      open();
-    };
+    return () => this.reset();
+  }
+
+  /** Reopens the gate and zeroes the count, so a failed test never leaks a held gate. */
+  reset(): void {
+    this.gate = null;
+    this.openGate();
+    this.derives = 0;
   }
 
   async derive(input: Argon2idInput): Promise<Buffer> {
@@ -282,10 +287,11 @@ describe('POST /auth/password-reset (ADR 0021)', () => {
     clock.offsetMs = 0;
     mail.open = true;
     mail.sent.splice(0);
-    argon2.derives = 0;
+    argon2.reset();
   });
 
   afterEach(() => {
+    argon2.reset();
     vi.restoreAllMocks();
   });
 
@@ -552,7 +558,6 @@ describe('POST /auth/password-reset (ADR 0021)', () => {
     type SeededToken = Parameters<typeof seedToken>[2];
     const RESET: SeededToken = { purpose: 'PASSWORD_RESET' };
 
-
     it('answers a live token 204 twice: nothing spent, only its counter written, the token never logged', async () => {
       const userId = await seedAccount(1);
       const token = await issuedToken();
@@ -752,6 +757,17 @@ describe('POST /auth/password-reset (ADR 0021)', () => {
           Authorization: `Bearer ${sessionToken}`,
         });
 
+    async function waitForCalls(
+      spy: { readonly mock: { readonly calls: unknown[] } },
+      count: number,
+    ): Promise<void> {
+      for (let attempt = 0; attempt < 300; attempt += 1) {
+        if (spy.mock.calls.length >= count) return;
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+      throw new Error(`Only ${spy.mock.calls.length} of ${count} hash calls`);
+    }
+
     async function waitForDerives(count: number): Promise<void> {
       for (let attempt = 0; attempt < 300; attempt += 1) {
         if (argon2.derives >= count) return;
@@ -765,14 +781,39 @@ describe('POST /auth/password-reset (ADR 0021)', () => {
       const otherId = await seedAccount(2);
       await prisma.user.update({
         where: { id: userId },
-        data: { passwordHash: await app.get(PasswordHasher).hash(OLD_PASSWORD) },
+        data: {
+          passwordHash: await app.get(PasswordHasher).hash(OLD_PASSWORD),
+        },
       });
       const signedIn = await signIn(OLD_PASSWORD).expect(200);
       const oldSession = (signedIn.body as SignInResponse).sessionToken;
       await me(oldSession).expect(200);
+      const secondSession = (
+        (await signIn(OLD_PASSWORD).expect(200)).body as SignInResponse
+      ).sessionToken;
+      await prisma.user.update({
+        where: { id: otherId },
+        data: {
+          passwordHash: await app.get(PasswordHasher).hash(OLD_PASSWORD),
+        },
+      });
+      const otherSession = (
+        (
+          await request(app.getHttpServer())
+            .post('/auth/sign-in')
+            .set(WEB)
+            .send({
+              identifier: 'member2@example.test',
+              password: OLD_PASSWORD,
+            })
+            .expect(200)
+        ).body as SignInResponse
+      ).sessionToken;
+      await me(otherSession).expect(200);
       const token = await issuedToken();
       const before = await snapshot(userId);
       const other = await snapshot(otherId);
+      expect(await prisma.session.count()).toBe(3);
       const derives = argon2.derives;
       const logged = (['log', 'warn', 'error', 'debug'] as const).map((level) =>
         vi.spyOn(Logger.prototype, level).mockImplementation(() => undefined),
@@ -788,12 +829,14 @@ describe('POST /auth/password-reset (ADR 0021)', () => {
       expect(response.headers['set-cookie']).toBeUndefined();
       expect(argon2.derives).toBe(derives + 1);
       await me(oldSession).expect(401, UNAUTHORIZED);
+      await me(secondSession).expect(401, UNAUTHORIZED);
+      await me(otherSession).expect(200);
       const after = await snapshot(userId);
       expect(after.user.sessionEpoch).toBe(before.user.sessionEpoch + 1);
       expect(after.user.passwordHash).not.toBe(before.user.passwordHash);
       expect(after.user.emailVerifiedAt).toEqual(before.user.emailVerifiedAt);
       expect(after.tokens).toEqual([{ ...before.tokens[0], usedAt: NOW }]);
-      expect(await prisma.session.count()).toBe(0);
+      expect(await prisma.session.count()).toBe(1);
       expect(await snapshot(otherId)).toEqual(other);
       await signIn(OLD_PASSWORD).expect(401);
       await signIn(NEW_PASSWORD).expect(200);
@@ -810,10 +853,10 @@ describe('POST /auth/password-reset (ADR 0021)', () => {
       await resetConfirm({ token, newPassword: NEW_PASSWORD }).expect(204);
       const after = await snapshot(userId);
 
-      await resetConfirm({ token, newPassword: 'fake replay password 3' }).expect(
-        400,
-        TOKEN_INVALID,
-      );
+      await resetConfirm({
+        token,
+        newPassword: 'fake replay password 3',
+      }).expect(400, TOKEN_INVALID);
       await resetCheck({ token }).expect(400, TOKEN_INVALID);
 
       expect(argon2.derives).toBe(1);
@@ -826,17 +869,21 @@ describe('POST /auth/password-reset (ADR 0021)', () => {
       const before = await snapshot(userId);
       const passwords = [1, 2, 3, 4, 5].map((n) => `fake racing password ${n}`);
       const release = argon2.hold();
+      const hashed = vi.spyOn(app.get(PasswordHasher), 'hash');
 
       const racing = passwords.map((newPassword) =>
         resetConfirm({ token, newPassword }).then((response) => response),
       );
-      // Both hash slots held: those two read the token live before either transaction began.
+      // Every racer reached its hash, so all five read the token live before any transaction began.
+      await waitForCalls(hashed, 5);
       await waitForDerives(2);
       release();
       const responses = await Promise.all(racing);
 
       const statuses = responses.map((response) => response.status);
-      expect([...statuses].sort((a, b) => a - b)).toEqual([204, 400, 400, 400, 400]);
+      expect([...statuses].sort((a, b) => a - b)).toEqual([
+        204, 400, 400, 400, 400,
+      ]);
       for (const response of responses.filter((r) => r.status === 400)) {
         expect(response.body).toEqual(TOKEN_INVALID);
       }
@@ -849,6 +896,40 @@ describe('POST /auth/password-reset (ADR 0021)', () => {
           password === winner ? 'match' : 'mismatch',
         );
       }
+    });
+
+    it('answers 429 AUTH_BUSY with Retry-After 1 past 2 running and 8 waiting hashes: one winner after release', async () => {
+      const userId = await seedAccount(1);
+      const token = await issuedToken();
+      const before = await snapshot(userId);
+      const release = argon2.hold();
+      const hashed = vi.spyOn(app.get(PasswordHasher), 'hash');
+      const callers = 11;
+
+      const confirms = Array.from({ length: callers }, (_, n) =>
+        resetConfirm(
+          { token, newPassword: `fake busy password ${n}` },
+          from(`198.51.100.${n + 1}`),
+        ).then((response) => response),
+      );
+      await waitForCalls(hashed, callers);
+      await waitForDerives(2);
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      release();
+      const responses = await Promise.all(confirms);
+
+      const busy = responses.filter((response) => response.status === 429);
+      expect(busy).toHaveLength(1);
+      expect((busy[0].body as ApiError).error.code).toBe('AUTH_BUSY');
+      expect(busy[0].headers['retry-after']).toBe('1');
+      expect(busy[0].headers['cache-control']).toBe('no-store');
+      const others = responses
+        .filter((response) => response.status !== 429)
+        .map((response) => response.status)
+        .sort((a, b) => a - b);
+      expect(others).toEqual([204, ...Array<number>(callers - 2).fill(400)]);
+      const { user } = await snapshot(userId);
+      expect(user.sessionEpoch).toBe(before.user.sessionEpoch + 1);
     });
 
     it('is dead at exactly created_at + 1 h with no hash; read live 1 ms before, it still wins after a hash that crosses the hour', async () => {
@@ -919,6 +1000,19 @@ describe('POST /auth/password-reset (ADR 0021)', () => {
       },
     );
 
+    it.each<[string, string]>([
+      ['8 characters', 'fakepw1!'],
+      ['128 characters', 'a1'.padEnd(128, 'b')],
+    ])(
+      'accepts a password of %s: 204 on a fresh token',
+      async (_, newPassword) => {
+        await seedAccount(1);
+        const token = await issuedToken();
+
+        await resetConfirm({ token, newPassword }).expect(204);
+      },
+    );
+
     it.each<[string, Record<string, unknown>]>([
       ['a password of 7 characters', { newPassword: 'fake12!' }],
       ['a password with no digit or symbol', { newPassword: 'fakepassword' }],
@@ -927,6 +1021,7 @@ describe('POST /auth/password-reset (ADR 0021)', () => {
       ['a missing password', {}],
       ['a null password', { newPassword: null }],
       ['a missing token', { token: undefined, newPassword: NEW_PASSWORD }],
+      ['an empty token', { token: '', newPassword: NEW_PASSWORD }],
       [
         'a userId field (the account comes from the token only)',
         { newPassword: NEW_PASSWORD, userId: id(2) },

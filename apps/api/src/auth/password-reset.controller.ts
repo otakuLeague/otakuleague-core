@@ -197,7 +197,9 @@ export class PasswordResetController {
       default: {
         // Only `password_changed` may give a 204: a new outcome without a case is a 500.
         const unhandled: never = outcome;
-        throw new Error('Unhandled reset confirm outcome', { cause: unhandled });
+        throw new Error('Unhandled reset confirm outcome', {
+          cause: unhandled,
+        });
       }
     }
   }
