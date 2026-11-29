@@ -4,7 +4,7 @@ paths:
 ---
 # API with the database (moved from CLAUDE.md)
 
-The API loads the repo-root `.env` (real env vars win) and refuses to boot, exit code 1, with one message listing every missing or invalid variable (`NODE_ENV`, `PORT`, `DATABASE_URL`, and `AUTH_HMAC_KEY` when `NODE_ENV=production`).
+The API loads the repo-root `.env` (real env vars win) and refuses to boot, exit code 1, with one message listing every missing or invalid variable (`NODE_ENV`, `PORT`, `DATABASE_URL`, `AUTH_HMAC_KEY` when `NODE_ENV=production`, `EMAIL_PROVIDER` (refused in production), `MAILPIT_SMTP_PORT` (1024-65535), and `WEB_PUBLIC_URL` with `EMAIL_PROVIDER=smtp`).
 1. `cp .env.example .env` (an older `.env` needs `NODE_ENV=development` added), then `pnpm db:up`.
 2. `pnpm db:migrate` (runs `prisma migrate deploy` in the API): apply migrations to the dev DB (`prisma migrate status` to check).
 3. `pnpm dev`, or `pnpm build && pnpm --filter @otakuleague/api start`.

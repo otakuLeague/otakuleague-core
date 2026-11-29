@@ -2,16 +2,18 @@ import { connect } from 'node:net';
 import { EMAIL_VERIFICATION_LINK } from '@otakuleague/shared-types';
 import type { Clock, Random } from '../common/clock-and-random.module';
 import type { AuthEmail, EmailSender } from './email-sender';
+import { isEmailAddress } from './sign-up-rules';
 
 /** Never configurable: this sender only reaches Mailpit on this machine (ADR 0020 Addendum OTA-186). */
-export const LOOPBACK_SMTP_HOST = '127.0.0.1';
+const LOOPBACK_SMTP_HOST = '127.0.0.1';
 /** For the whole dialogue, from connect to QUIT. */
-export const SMTP_TIMEOUT_MS = 5_000;
+const SMTP_TIMEOUT_MS = 5_000;
 const SENDER_ADDRESS = 'no-reply@otakuleague.test';
-export const DEV_MAIL_FROM = `OtakuLeague dev <${SENDER_ADDRESS}>`;
-const MAX_REPLY_LINE = 2_048;
-// One @, printable ASCII on both sides without space, <, > or @: nothing can end the SMTP command.
-const PLAIN_ADDRESS = /^[!-;=?A-~]{1,64}@[!-;=?A-~]{1,189}$/;
+const DEV_MAIL_FROM = `OtakuLeague dev <${SENDER_ADDRESS}>`;
+// One reply, continuation lines included; Mailpit's EHLO answer is under 200 characters.
+const MAX_REPLY_LENGTH = 8_192;
+// RFC 5321 path limit; sign-up's DTO caps the raw address at the same length.
+const MAX_ADDRESS_LENGTH = 254;
 // Printable ASCII, at most 998 characters (RFC 5322): no CR or LF can end DATA early.
 const PLAIN_LINE = /^[ -~]{0,998}$/;
 const REPLY_LINE = /^\d{3}(?:[ -]|$)/;
@@ -108,7 +110,7 @@ function contentOf(
 }
 
 /** Headers and body, one entry per line; Date and Message-ID come from the injected Clock and Random. */
-export function messageLines(
+function messageLines(
   email: AuthEmail,
   context: {
     readonly webPublicUrl: string;
@@ -140,25 +142,29 @@ export function smtpDataOf(lines: readonly string[]): string {
 }
 
 type ReplyParse =
-  | {
-      readonly kind: 'parsed';
-      readonly codes: readonly number[];
-      readonly rest: string;
-    }
+  | { readonly kind: 'incomplete' }
+  | { readonly kind: 'reply'; readonly code: number }
   | { readonly kind: 'malformed' };
 
-/** The code of each complete reply in `buffer` (a multi-line one counts once, at its last line). */
-export function parseReplies(buffer: string): ReplyParse {
+/**
+ * The one reply `buffer` holds. The client never pipelines, so anything after the reply's last
+ * line (a second reply, or the start of one) is unsolicited and malformed, like a continuation line
+ * whose code differs from the others.
+ */
+export function parseReply(buffer: string): ReplyParse {
+  if (buffer.length > MAX_REPLY_LENGTH) return { kind: 'malformed' };
   const lines = buffer.split('\r\n');
   const rest = lines.pop() ?? '';
+  const code = lines[0]?.slice(0, 3);
   const wellFormed = lines.every(
-    (line) => line.length <= MAX_REPLY_LINE && REPLY_LINE.test(line),
+    (line) => REPLY_LINE.test(line) && line.startsWith(code ?? ''),
   );
-  if (!wellFormed || rest.length > MAX_REPLY_LINE) return { kind: 'malformed' };
-  const codes = lines
-    .filter((line) => line[3] !== '-')
-    .map((line) => Number(line.slice(0, 3)));
-  return { kind: 'parsed', codes, rest };
+  if (!wellFormed) return { kind: 'malformed' };
+  const lastLine = lines.findIndex((line) => line[3] !== '-');
+  if (lastLine === -1) return { kind: 'incomplete' };
+  return lastLine === lines.length - 1 && rest === ''
+    ? { kind: 'reply', code: Number(code) }
+    : { kind: 'malformed' };
 }
 
 function dialogueFor(to: string, data: string): readonly SmtpExchange[] {
@@ -183,6 +189,8 @@ function runDialogue(
     let index = 0;
     let buffer = '';
     let settled = false;
+    // Set by the 250 after the message: from then on QUIT is best effort.
+    let delivered = false;
     const socket = connect({ host: LOOPBACK_SMTP_HOST, port });
     const step = (): SmtpStep => dialogue[index]?.step ?? 'quit';
     const finish = (failure: SmtpFailure | null): void => {
@@ -190,7 +198,7 @@ function runDialogue(
       settled = true;
       clearTimeout(timer);
       socket.destroy();
-      if (failure === null) resolve();
+      if (failure === null || delivered) resolve();
       else reject(new SmtpSendError(failure));
     };
     // Only events call finish, so the timer is always set by then.
@@ -204,25 +212,24 @@ function runDialogue(
       finish({ kind: 'connection_closed', step: step() });
     });
     socket.on('data', (chunk: Buffer) => {
-      const parsed = parseReplies(buffer + chunk.toString('latin1'));
+      if (settled) return;
+      buffer += chunk.toString('latin1');
+      const parsed = parseReply(buffer);
+      if (parsed.kind === 'incomplete') return;
+      buffer = '';
       if (parsed.kind === 'malformed') {
         finish({ kind: 'malformed_reply', step: step() });
         return;
       }
-      buffer = parsed.rest;
-      for (const code of parsed.codes) {
-        if (!EXPECTED_REPLIES[step()].includes(code)) {
-          finish({ kind: 'unexpected_reply', step: step(), code });
-          return;
-        }
-        index += 1;
-        const next = dialogue[index];
-        if (next === undefined) {
-          finish(null);
-          return;
-        }
-        if (next.step !== 'greeting') socket.write(`${next.command}\r\n`);
+      if (!EXPECTED_REPLIES[step()].includes(parsed.code)) {
+        finish({ kind: 'unexpected_reply', step: step(), code: parsed.code });
+        return;
       }
+      delivered ||= step() === 'message';
+      index += 1;
+      const next = dialogue[index];
+      if (next === undefined) finish(null);
+      else if (next.step !== 'greeting') socket.write(`${next.command}\r\n`);
     });
   });
 }
@@ -248,7 +255,7 @@ export class LoopbackSmtpEmailSender implements EmailSender {
   }
 
   async send(email: AuthEmail): Promise<void> {
-    if (!PLAIN_ADDRESS.test(email.to))
+    if (email.to.length > MAX_ADDRESS_LENGTH || !isEmailAddress(email.to))
       throw new SmtpSendError({ kind: 'unsafe_recipient' });
     const lines = messageLines(email, {
       webPublicUrl: this.settings.webPublicUrl,

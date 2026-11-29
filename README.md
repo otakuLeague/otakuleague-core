@@ -27,9 +27,7 @@ pnpm dev                         # API on :3001, web on :3000
 Check it works:
 
 - `curl localhost:3001/health` returns 200 `{"status":"ok",...}` (503 while Postgres is down or its session zone is not UTC).
-- http://localhost:3000 shows the API status.
-- Swagger UI at http://localhost:3001/docs.
-- Mailpit (local mail inbox, started by `pnpm db:up`): http://127.0.0.1:8025. With `EMAIL_PROVIDER=smtp` in `.env` (the default in `.env.example`), sign-up mail lands there instead of stdout.
+- The pages below open; Mailpit (local mail inbox) is started by `pnpm db:up`. With `EMAIL_PROVIDER=smtp` in `.env` (the default in `.env.example`), sign-up mail lands there instead of stdout.
 
 | What | URL |
 | --- | --- |
@@ -38,7 +36,7 @@ Check it works:
 | Swagger UI | http://localhost:3001/docs |
 | Mailpit UI | http://127.0.0.1:8025 |
 
-A port already in use (1025 or 8025)? Set `MAILPIT_SMTP_PORT` or `MAILPIT_UI_PORT` in `.env`, then `pnpm db:up` again. Seed users arrive with OTA-186 slice 2.
+Seed users arrive with OTA-186 slice 2.
 
 Stop with Ctrl+C, then `pnpm db:down` (keeps the data).
 
@@ -52,7 +50,8 @@ Stop with Ctrl+C, then `pnpm db:down` (keeps the data).
 
 - **Port 5432 already in use**: set `POSTGRES_PORT` (e.g. 5433) in `.env`, change the port in `DATABASE_URL` and `DATABASE_URL_TEST` to match, then `pnpm db:up`.
 - **`db:up` ends with "container ... is unhealthy"**, or the logs say the database files are incompatible: an old data volume. `pnpm db:reset` recreates it (deletes local data).
-- **The API exits at boot with a list of variables**: `.env` is missing or outdated; compare it with `.env.example`.
+- **The API exits at boot with a list of variables**: `.env` is missing or outdated; compare it with `.env.example`. A local run with `NODE_ENV=production` also needs `EMAIL_PROVIDER=` empty (boot refuses it in production).
+- **Port 1025 or 8025 already in use** (Mailpit): set `MAILPIT_SMTP_PORT` (1024 or above) or `MAILPIT_UI_PORT` in `.env`, then `pnpm db:up` again.
 - **Start from scratch** (stale dependencies or build output): `pnpm clean`, then `pnpm install`. It deletes `node_modules`, `dist`, `.next` and the generated Prisma client, and never `.env`. Never use `git clean -x` / `-X` for this: `.env` is gitignored, so they delete it too.
 
 ## Tests

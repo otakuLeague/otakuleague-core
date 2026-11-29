@@ -7,7 +7,7 @@ import { normaliseIdentifier } from './credential-rules';
 import type { AuthEmail } from './email-sender';
 import {
   LoopbackSmtpEmailSender,
-  parseReplies,
+  parseReply,
   smtpDataOf,
   SmtpSendError,
   verificationLink,
@@ -274,7 +274,9 @@ describe('LoopbackSmtpEmailSender', () => {
       replyTo: (command) => (command === 'DATA' ? [] : MAILPIT_LIKE(command)),
     });
 
-    const error = await failureOf(senderFor(smtp.port, 200).send(VERIFICATION));
+    const error = await failureOf(
+      senderFor(smtp.port, 1_000).send(VERIFICATION),
+    );
 
     expect(error.failure).toEqual({ kind: 'timed_out', step: 'data' });
   });
@@ -309,6 +311,48 @@ describe('LoopbackSmtpEmailSender', () => {
     });
   });
 
+  it('succeeds on the 250 after the message: QUIT is best effort', async () => {
+    const smtp = await startFakeSmtp({ dropAfter: 'QUIT' });
+
+    await senderFor(smtp.port).send(VERIFICATION);
+
+    expect(smtp.commands.at(-1)).toBe('QUIT');
+  });
+
+  it('rejects a 552 at the message step, with the step and the code only', async () => {
+    const smtp = await startFakeSmtp({
+      replyTo: (command) =>
+        command === '.'
+          ? [`552 5.3.4 too big for ${ADDRESS}\r\n`]
+          : MAILPIT_LIKE(command),
+    });
+
+    const error = await failureOf(senderFor(smtp.port).send(VERIFICATION));
+
+    expect(error.failure).toEqual({
+      kind: 'unexpected_reply',
+      step: 'message',
+      code: 552,
+    });
+    expectSafeMessage(error, 'too big');
+  });
+
+  it('calls replies it never asked for malformed, and sends no DATA', async () => {
+    const smtp = await startFakeSmtp({
+      greeting: [
+        '220 fake\r\n250 ok\r\n250 ok\r\n250 ok\r\n354 go\r\n250 ok\r\n221 bye\r\n',
+      ],
+    });
+
+    const error = await failureOf(senderFor(smtp.port).send(VERIFICATION));
+
+    expect(error.failure).toEqual({
+      kind: 'malformed_reply',
+      step: 'greeting',
+    });
+    expect(smtp.commands).not.toContain('DATA');
+  });
+
   it('rejects a reply that is not SMTP', async () => {
     const smtp = await startFakeSmtp({
       greeting: ['HTTP/1.1 400 Bad Request\r\n'],
@@ -328,6 +372,11 @@ describe('LoopbackSmtpEmailSender', () => {
     ['angle brackets', 'frieren@example.test>,<eve@example.test'],
     ['a non-ASCII letter', 'frieren@exämple.test'],
     ['no @', 'frieren.example.test'],
+    ['a 65-character local part', `${'a'.repeat(65)}@example.test`],
+    [
+      '255 characters',
+      `${'a'.repeat(64)}@${'b'.repeat(63)}.${'c'.repeat(63)}.${'d'.repeat(57)}.test`,
+    ],
   ])(
     'refuses an address with %s before connecting (zero connections)',
     async (_, to) => {
@@ -345,6 +394,19 @@ describe('LoopbackSmtpEmailSender', () => {
       expect(smtp.connections()).toBe(0);
     },
   );
+
+  it('accepts an address of 254 characters with a 64-character local part', async () => {
+    const smtp = await startFakeSmtp();
+    const to = `${'a'.repeat(64)}@${'b'.repeat(63)}.${'c'.repeat(63)}.${'d'.repeat(56)}.test`;
+    expect(to).toHaveLength(254);
+
+    await senderFor(smtp.port).send({
+      ...VERIFICATION,
+      to: normaliseIdentifier(to),
+    });
+
+    expect(smtp.commands).toContain(`RCPT TO:<${to}>`);
+  });
 
   it.each([
     [
@@ -368,35 +430,32 @@ describe('LoopbackSmtpEmailSender', () => {
   );
 });
 
-describe('parseReplies', () => {
-  it('gives one code per complete reply, the last line of a multi-line one', () => {
-    expect(parseReplies('250-a\r\n250-b\r\n250 c\r\n354 go\r\n')).toEqual({
-      kind: 'parsed',
-      codes: [250, 354],
-      rest: '',
+describe('parseReply', () => {
+  it('reads a multi-line reply as one code, at its last line', () => {
+    expect(parseReply('250-a\r\n250-b\r\n250 c\r\n')).toEqual({
+      kind: 'reply',
+      code: 250,
     });
+    expect(parseReply('221\r\n')).toEqual({ kind: 'reply', code: 221 });
   });
 
-  it('keeps an unfinished line for the next read', () => {
-    expect(parseReplies('250-a\r\n25')).toEqual({
-      kind: 'parsed',
-      codes: [],
-      rest: '25',
-    });
-    expect(parseReplies('221\r\n')).toEqual({
-      kind: 'parsed',
-      codes: [221],
-      rest: '',
-    });
-  });
+  it.each([['250-a\r\n25'], ['250-a\r\n'], ['22']])(
+    'waits for more after %j',
+    (buffer) => {
+      expect(parseReply(buffer)).toEqual({ kind: 'incomplete' });
+    },
+  );
 
   it.each([
     ['text', 'hello\r\n'],
     ['a short code', '25 ok\r\n'],
-    ['an over-long line', `250 ${'a'.repeat(2_048)}\r\n`],
-    ['an over-long unfinished line', `250 ${'a'.repeat(2_048)}`],
+    ['two replies (never asked for)', '250 a\r\n354 go\r\n'],
+    ['a reply followed by more', '250 a\r\n3'],
+    ['a continuation with another code', '250-a\r\n550 no\r\n'],
+    ['an over-long reply', `250 ${'a'.repeat(8_192)}\r\n`],
+    ['an over-long unfinished line', `250 ${'a'.repeat(8_192)}`],
   ])('calls %s malformed', (_, buffer) => {
-    expect(parseReplies(buffer)).toEqual({ kind: 'malformed' });
+    expect(parseReply(buffer)).toEqual({ kind: 'malformed' });
   });
 });
 

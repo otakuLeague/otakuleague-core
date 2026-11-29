@@ -524,7 +524,9 @@ describe('validateEnvironment: local mail (OTA-186, ADR 0020 Addendum)', () => {
   });
 
   it.each([
-    ['0', 'MAILPIT_SMTP_PORT must be at least 1'],
+    ['0', 'MAILPIT_SMTP_PORT must be at least 1024'],
+    ['25', 'MAILPIT_SMTP_PORT must be at least 1024'],
+    ['1023', 'MAILPIT_SMTP_PORT must be at least 1024'],
     ['65536', 'MAILPIT_SMTP_PORT must be at most 65535'],
     ['abc', 'MAILPIT_SMTP_PORT must be an integer'],
     ['10.5', 'MAILPIT_SMTP_PORT must be an integer'],
@@ -532,6 +534,29 @@ describe('validateEnvironment: local mail (OTA-186, ADR 0020 Addendum)', () => {
     expect(
       validationMessage({ ...VALID_ENVIRONMENT, MAILPIT_SMTP_PORT: port }),
     ).toBe(`Invalid environment configuration:\n  - ${problem}`);
+  });
+
+  it('accepts MAILPIT_SMTP_PORT 1024 and 65535', () => {
+    for (const port of [1024, 65535]) {
+      expect(
+        validateEnvironment({
+          ...VALID_ENVIRONMENT,
+          MAILPIT_SMTP_PORT: String(port),
+        }).MAILPIT_SMTP_PORT,
+      ).toBe(port);
+    }
+  });
+
+  it('gives production with smtp and no WEB_PUBLIC_URL the N5 message only', () => {
+    expect(
+      validationMessage({
+        ...SMTP_ENVIRONMENT,
+        NODE_ENV: 'production',
+        WEB_PUBLIC_URL: 'not a url',
+      }),
+    ).toBe(
+      'Invalid environment configuration:\n  - EMAIL_PROVIDER is for local mail only; unset it in production (ADR 0020 N5)',
+    );
   });
 
   it('requires an http(s) WEB_PUBLIC_URL with smtp', () => {

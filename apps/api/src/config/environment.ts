@@ -325,8 +325,9 @@ export class EnvironmentVariables {
   )
   readonly EMAIL_PROVIDER?: (typeof EMAIL_PROVIDERS)[number];
 
-  // Mailpit's SMTP port on 127.0.0.1, read only by the smtp provider. Bottom-up, like PORT.
-  @Min(1, { message: 'MAILPIT_SMTP_PORT must be at least 1' })
+  // Mailpit's SMTP port on 127.0.0.1, read only by the smtp provider. Unprivileged only, so a local
+  // MTA on :25 can never relay a verify token to a real address. Bottom-up, like PORT.
+  @Min(1024, { message: 'MAILPIT_SMTP_PORT must be at least 1024' })
   @Max(65535, { message: 'MAILPIT_SMTP_PORT must be at most 65535' })
   @IsInt({ message: 'MAILPIT_SMTP_PORT must be an integer' })
   readonly MAILPIT_SMTP_PORT: number = DEFAULT_MAILPIT_SMTP_PORT;
@@ -335,7 +336,8 @@ export class EnvironmentVariables {
   // provider (never in production, where that provider refuses the boot); the web validates its own.
   @ValidateIf(
     (environment: EnvironmentVariables) =>
-      environment.EMAIL_PROVIDER === 'smtp',
+      environment.EMAIL_PROVIDER === 'smtp' &&
+      environment.NODE_ENV !== 'production',
   )
   @ValidateBy(
     { name: 'isHttpUrl', validator: { validate: isHttpUrl } },

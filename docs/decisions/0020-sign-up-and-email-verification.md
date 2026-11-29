@@ -424,8 +424,8 @@ Added 2026-11-29. A development-only `EmailSender` that speaks SMTP to Mailpit, 
 
 - It is not a "real adapter" under the Gate: nothing is delivered. The host is the constant 127.0.0.1 (never configurable), the port is `MAILPIT_SMTP_PORT`, and it is chosen only when `NODE_ENV=development` and `EMAIL_PROVIDER=smtp`. The verify link is built from `WEB_PUBLIC_URL`. Test env always uses the console sender.
 - Production is unchanged (N5): `canSend()` stays false for every `EMAIL_PROVIDER` value, and boot refuses `EMAIL_PROVIDER` set in production.
-- No new dependency: a hand-written `node:net` client (about 120 lines). nodemailer was rejected because it would ship a production dependency that production never runs; Mailpit's HTTP send API was rejected because the ticket says SMTP and it would tie the adapter to Mailpit.
-- Compose runs `axllent/mailpit:v1.29.2` on 127.0.0.1 only, with `:-` port defaults so an old `.env` still starts.
+- No new dependency: a hand-written `node:net` client (about 270 lines with its address and line checks and the message text). nodemailer was rejected because it would ship a production dependency that production never runs; Mailpit's HTTP send API was rejected because the ticket says SMTP and it would tie the adapter to Mailpit.
+- Compose runs `axllent/mailpit:v1.29.2` on 127.0.0.1 only, with `:-` port defaults so an old `.env` still starts. Its UI has no authentication: anyone on this machine can read the mail, verify tokens included, which is fine on a single-user development machine. The image is pinned by tag only and Dependabot does not watch `docker-compose.yml`, so its updates are manual (follow-up ticket).
 
 ## Learnings
 
