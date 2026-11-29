@@ -31,15 +31,25 @@ export type PasswordResetRequestOutcome =
 
 const ACCEPTED = { kind: 'accepted' } as const;
 
+export interface PasswordResetCheckAttempt {
+  /** As sent (bounded by PasswordResetCheckDto); only its SHA-256 is looked up, never logged. */
+  readonly token: string;
+  readonly ip: ClientIpKey;
+}
+
 /**
- * POST /auth/password-reset/request (ADR 0021 Decision 1). Order, never reordered: the attempt is
- * counted per IP (then per /48 for IPv6); a closed sender is `accepted` with nothing written; one
- * instant; `normaliseIdentifier`; the token drawn in every branch; one transaction that locks the
- * confirmed account by email and upserts its one reset token (a new hash cancels the older link).
- * Only a confirmed account gets a mail, through `AuthEmailDispatcher` after the answer. No hash,
- * no read of `password_hash`, no counter keyed by the email; logs nothing but a failed send (user
- * id only, in the dispatcher). Database errors propagate (503): never a silent pass.
+ * One `token_invalid` for an unknown, malformed, used, expired or replaced token and for one whose
+ * account is unconfirmed (ADR 0021 "API", Decision 7 gate): the caller never learns which.
  */
+export type PasswordResetCheckOutcome =
+  | { readonly kind: 'live' }
+  | { readonly kind: 'token_invalid' }
+  | { readonly kind: 'rate_limited'; readonly retryAfterSeconds: number };
+
+const LIVE = { kind: 'live' } as const;
+const TOKEN_INVALID = { kind: 'token_invalid' } as const;
+
+/** The password reset routes of ADR 0021: request and check (confirm comes in slice 1d). */
 @Injectable()
 export class PasswordResetService {
   constructor(
@@ -51,6 +61,15 @@ export class PasswordResetService {
     private readonly random: Random,
   ) {}
 
+  /**
+   * POST /auth/password-reset/request (ADR 0021 Decision 1). Order, never reordered: the attempt is
+   * counted per IP (then per /48 for IPv6); a closed sender is `accepted` with nothing written; one
+   * instant; `normaliseIdentifier`; the token drawn in every branch; one transaction that locks the
+   * confirmed account by email and upserts its one reset token (a new hash cancels the older link).
+   * Only a confirmed account gets a mail, through `AuthEmailDispatcher` after the answer. No hash,
+   * no read of `password_hash`, no counter keyed by the email; logs nothing but a failed send (user
+   * id only, in the dispatcher). Database errors propagate (503): never a silent pass.
+   */
   async requestReset(
     attempt: PasswordResetRequestAttempt,
   ): Promise<PasswordResetRequestOutcome> {
@@ -84,6 +103,51 @@ export class PasswordResetService {
       this.mails.dispatch({ kind: 'password_reset', to: email, token }, userId);
     }
     return ACCEPTED;
+  }
+
+  /**
+   * POST /auth/password-reset/check (ADR 0021 Decision 2): the IP is counted under the
+   * `password-reset-token` key confirm shares, then one live-token read at this request's instant.
+   * Spends nothing: no lock, no transaction, no hash, no write but the counter. Logs nothing.
+   * Database errors propagate (503), never a 204.
+   */
+  async checkToken(
+    attempt: PasswordResetCheckAttempt,
+  ): Promise<PasswordResetCheckOutcome> {
+    const decision = await this.limiter.check(
+      perIpHits(this.secrets.hmacKey(), 'password-reset-token', attempt.ip),
+    );
+    if (decision.kind === 'limited') {
+      return {
+        kind: 'rate_limited',
+        retryAfterSeconds: decision.retryAfterSeconds,
+      };
+    }
+    const userId = await this.findLiveResetToken(
+      hashAuthToken(attempt.token),
+      this.clock.now().toISOString(),
+    );
+    return userId === null ? TOKEN_INVALID : LIVE;
+  }
+
+  /**
+   * The read check and confirm share (Decisions 2 and 3): one statement on the token's primary key
+   * joined to its user. Live means purpose PASSWORD_RESET, unused, unexpired at `now` (dead at
+   * exactly `expires_at`, created_at + 1 h) and a confirmed user (Decision 7 gate). The digest is
+   * matched by the index, never compared in code. Returns the user id, or null.
+   */
+  private async findLiveResetToken(
+    tokenHash: Uint8Array<ArrayBuffer>,
+    now: string,
+  ): Promise<string | null> {
+    const [row] = await this.prisma.$queryRaw<{ userId: string }[]>`
+      SELECT t.user_id::text AS "userId"
+      FROM auth_token t JOIN app_user u ON u.id = t.user_id
+      WHERE t.token_hash = ${tokenHash}
+        AND t.purpose = 'PASSWORD_RESET'::auth_token_purpose
+        AND t.used_at IS NULL AND t.expires_at > ${now}::timestamptz
+        AND u.email_verified_at IS NOT NULL`;
+    return row?.userId ?? null;
   }
 
   /**

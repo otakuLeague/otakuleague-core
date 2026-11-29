@@ -12,6 +12,7 @@ import {
   ApiBadRequestResponse,
   ApiForbiddenResponse,
   ApiHeader,
+  ApiNoContentResponse,
   ApiServiceUnavailableResponse,
   ApiTags,
   ApiTooManyRequestsResponse,
@@ -19,11 +20,20 @@ import {
 import { ApiException } from '../common/api.exception';
 import type { ClientIpKey } from './auth-rate-limit-rules';
 import { ClientIp, CredentialGuard } from './credential.guard';
-import { PasswordResetRequestDto } from './password-reset.dto';
+import {
+  PasswordResetCheckDto,
+  PasswordResetRequestDto,
+} from './password-reset.dto';
 import { PasswordResetService } from './password-reset.service';
 
 export const RESET_REQUEST_LIMITED_MESSAGE =
   'Too many password reset emails requested. Try again later.';
+/** One answer for an unknown, malformed, used, expired or replaced token: never says which. */
+export const RESET_TOKEN_INVALID_MESSAGE =
+  'This password reset link is invalid or has expired.';
+/** Check and confirm share one counter (ADR 0021 Decision 5), so one message. */
+export const RESET_TOKEN_LIMITED_MESSAGE =
+  'Too many password reset attempts. Try again later.';
 
 @ApiTags('auth')
 @Controller('auth/password-reset')
@@ -75,6 +85,60 @@ export class PasswordResetController {
       default: {
         const unreachable: never = outcome;
         return unreachable;
+      }
+    }
+  }
+
+  @Post('check')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @UseGuards(CredentialGuard)
+  // The answer says whether a link works: no cache may keep it.
+  @Header('Cache-Control', 'no-store')
+  @ApiHeader({
+    name: 'X-Client-Ip',
+    required: true,
+    description: "The visitor's IP, as the web server saw it.",
+  })
+  @ApiNoContentResponse({
+    description:
+      'The link works: its token is live. Nothing is spent, so confirm can still use it.',
+  })
+  @ApiBadRequestResponse({
+    description:
+      'AUTH_TOKEN_INVALID: an unknown, malformed, used, expired or replaced token. VALIDATION_FAILED: a missing, empty, null or over-long token, or an unknown field. BAD_REQUEST: no valid X-Client-Ip.',
+  })
+  @ApiForbiddenResponse({
+    description:
+      'INTERNAL_KEY_REQUIRED: a caller other than the production web server.',
+  })
+  @ApiTooManyRequestsResponse({
+    description:
+      'TOO_MANY_REQUESTS: 10 checks and confirms together per IP per 15 min.',
+  })
+  @ApiServiceUnavailableResponse({ description: 'The database is down.' })
+  async check(
+    @Body() body: PasswordResetCheckDto,
+    @ClientIp() ip: ClientIpKey,
+  ): Promise<void> {
+    const outcome = await this.resets.checkToken({ token: body.token, ip });
+    switch (outcome.kind) {
+      case 'live':
+        return;
+      case 'token_invalid':
+        throw new ApiException(HttpStatus.BAD_REQUEST, {
+          code: 'AUTH_TOKEN_INVALID',
+          message: RESET_TOKEN_INVALID_MESSAGE,
+        });
+      case 'rate_limited':
+        throw new ApiException(
+          HttpStatus.TOO_MANY_REQUESTS,
+          { code: 'TOO_MANY_REQUESTS', message: RESET_TOKEN_LIMITED_MESSAGE },
+          { retryAfterSeconds: outcome.retryAfterSeconds },
+        );
+      default: {
+        // Only `live` may give a 204: an outcome added later without a case is a 500, never a pass.
+        const unhandled: never = outcome;
+        throw new Error('Unhandled reset check outcome', { cause: unhandled });
       }
     }
   }
