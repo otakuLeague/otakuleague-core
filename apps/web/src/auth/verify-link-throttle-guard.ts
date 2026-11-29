@@ -11,11 +11,7 @@ import {
   type ActionClientSource,
   type ActionGuardVerdict,
 } from './action-throttle-guard';
-import {
-  EMAIL_LINK_LANDINGS,
-  emailLinkTokenFrom,
-  linkRequestKindOf,
-} from './email-link';
+import { EMAIL_LINK_LANDINGS, linkRequestKindOf } from './email-link';
 import { seeOtherFromProxy } from './see-other';
 import { readWebPublicUrl, type WebPublicUrl } from './web-public-url';
 
@@ -41,8 +37,10 @@ export interface VerifyLinkThrottleGuardOptions {
 }
 
 /**
- * `WEB_PUBLIC_URL` as the handler reads it, or nothing when it is missing or invalid (a preview
- * included): the handler then makes 0 calls, so the guard passes uncounted.
+ * `WEB_PUBLIC_URL` as the handler reads it, or nothing when it is missing or invalid: the handler
+ * then makes 0 calls, so the guard passes uncounted. It never reads `VERCEL_ENV`: a preview passes
+ * uncounted only because Preview sets no `WEB_PUBLIC_URL` (docs/deploy-vercel.md); were one set
+ * there, a preview would be counted, harmlessly (the handler answers it `/auth` with 0 calls).
  */
 export function readOptionalWebPublicUrl(
   env: Readonly<Record<string, string | undefined>>,
@@ -55,9 +53,9 @@ export function readOptionalWebPublicUrl(
 }
 
 /**
- * The path as Next routes it: it invokes the proxy and finds the route on the percent-decoded path
- * too (`/auth/%76erify` reaches the handler), so compare that, one trailing `/` ignored. A path
- * that cannot be decoded is not the link.
+ * The path as Next matches it: it invokes the proxy on the percent-decoded path too, so
+ * `/auth/%76erify` is compared decoded and counted, the safe direction; one trailing `/` ignored.
+ * A path that cannot be decoded is not the link.
  */
 function routedPathOf(rawPathname: string): string | undefined {
   try {
@@ -71,17 +69,19 @@ function routedPathOf(rawPathname: string): string | undefined {
 }
 
 /**
- * Exactly the requests `verifyEmailLink` sends to the API: a person opening it (`navigate`, which
- * is a GET only, checked first so an action POST parses no URL), the link's path and a well-formed
- * token. A prefetch, HEAD, image tag or bad token passes uncounted, since the handler answers it
- * with 0 calls.
+ * A person opening the link (`navigate`, a GET only, checked first so an action POST parses no
+ * URL) on its path, whatever the query: a prefetch, HEAD or image tag passes uncounted (the handler
+ * answers it with 0 calls), but a missing or malformed token counts. The query is never read,
+ * since the proxy does not see the one the handler reads: Next's proxy adapter (16.4.6,
+ * `server/web/adapter.js`) moves each `nxtP`/`nxtI`-prefixed key onto its unprefixed name, so
+ * `?token=<valid>&nxtPtoken=x` reaches the proxy as `?token=x`, and a repeated prefixed key deletes
+ * that name outright, so `?token=<valid>&nxtPtoken=x&nxtPtoken=y` reaches it with no query at all,
+ * while the handler still reads `token=<valid>` and calls the API.
  */
-function wouldConfirm(request: Request): boolean {
-  if (linkRequestKindOf(request) !== 'navigate') return false;
-  const url = new URL(request.url);
+function isLinkOpening(request: Request): boolean {
   return (
-    routedPathOf(url.pathname) === EMAIL_VERIFICATION_LINK.path &&
-    emailLinkTokenFrom(url.searchParams) !== undefined
+    linkRequestKindOf(request) === 'navigate' &&
+    routedPathOf(new URL(request.url).pathname) === EMAIL_VERIFICATION_LINK.path
   );
 }
 
@@ -102,7 +102,7 @@ export function createVerifyLinkThrottleGuard({
 }: VerifyLinkThrottleGuardOptions): (request: Request) => ActionGuardVerdict {
   return (request) => {
     perNetwork.forgetEnded();
-    if (!wouldConfirm(request)) return GUARD_PASS;
+    if (!isLinkOpening(request)) return GUARD_PASS;
     const client = throttleClientOf(request.headers, clientSource());
     if (client.kind === 'unknown') return GUARD_PASS;
     const origin = webPublicUrl();

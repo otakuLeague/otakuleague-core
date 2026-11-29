@@ -152,7 +152,7 @@ describe('proxy with the email link throttle (OTA-223)', () => {
     }
   });
 
-  it('counts the escaped spelling Next routes to the handler on the same 10', async () => {
+  it('counts the escaped spelling on the same 10: Next invokes the proxy on the decoded path; counted as the safe direction', async () => {
     const { openLink } = await freshProxy();
     for (let opening = 1; opening <= 10; opening += 1) {
       expect((await openLink(`/auth/%76erify?token=${TOKEN}`)).status).toBe(
@@ -161,6 +161,27 @@ describe('proxy with the email link throttle (OTA-223)', () => {
     }
 
     expect((await openLink()).status).toBe(303);
+  });
+
+  // Next's proxy adapter (16.4.6) moves `nxtP`/`nxtI`-prefixed keys onto their unprefixed name
+  // before `proxy()` runs; the lint gate keeps `next/dist` (the adapter) out of tests, so these are
+  // the URLs `adapter()` itself produced for `?token=<valid>&nxtPtoken=x` and for
+  // `?token=<valid>&nxtPtoken=x&nxtPtoken=y`. The handler still reads `token=<valid>` for both.
+  it('counts openings whose query Next rewrote (nxtP) on the same 10, with 0 API calls past it', async () => {
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockRejectedValue(new Error('no network in unit tests'));
+    const { openLink } = await freshProxy();
+    for (let opening = 1; opening <= 5; opening += 1) {
+      expect(
+        (await openLink(`${EMAIL_VERIFICATION_LINK.path}?token=x`)).status,
+      ).toBe(200);
+      expect((await openLink(EMAIL_VERIFICATION_LINK.path)).status).toBe(200);
+    }
+
+    expect((await openLink(EMAIL_VERIFICATION_LINK.path)).status).toBe(303);
+    expect((await openLink()).status).toBe(303);
+    expect(fetchSpy).not.toHaveBeenCalled();
   });
 
   it('keeps all 10 openings after 60 action POSTs from the same network', async () => {

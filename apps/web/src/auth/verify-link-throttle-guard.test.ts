@@ -163,12 +163,6 @@ describe('what is never counted (the handler makes 0 calls for it)', () => {
       'a fetch',
       { headers: { 'sec-fetch-mode': 'cors', 'sec-fetch-dest': 'empty' } },
     ],
-    ['no token', { url: 'https://otakuleague.com/auth/verify' }],
-    [
-      'a short token',
-      { url: `https://otakuleague.com/auth/verify?token=${TOKEN.slice(1)}` },
-    ],
-    ['two tokens', { url: `${LINK_URL}&token=${TOKEN}` }],
     [
       'a landing',
       {
@@ -225,7 +219,50 @@ describe('what is never counted (the handler makes 0 calls for it)', () => {
   });
 });
 
-describe('the path as Next routes it (decoded, one trailing slash)', () => {
+describe('the query, never read (Next rewrites the one the proxy sees)', () => {
+  const LINK_PATH = `https://otakuleague.com${EMAIL_VERIFICATION_LINK.path}`;
+
+  it.each<[string, string]>([
+    ['no query', ''],
+    ['a short token', `?token=${TOKEN.slice(1)}`],
+    ['an empty token', '?token='],
+    ['two tokens', `?token=${TOKEN}&token=${TOKEN}`],
+    ['another key only', '?t=1'],
+    // As Next 16.4.6's proxy adapter hands them over (run on `adapter()` itself; the lint gate
+    // keeps `next/dist` out of tests): `?token=<valid>&nxtPtoken=x` becomes `?token=x`, and
+    // `?token=<valid>&nxtPtoken=x&nxtPtoken=y` loses every key, while the handler still reads
+    // `token=<valid>` and calls the API.
+    ['the proxy view of one nxtPtoken', '?token=x'],
+    ['the proxy view of a repeated nxtPtoken', ''],
+    ['the proxy view of nxtItoken', '?token=y'],
+    [
+      'a repeated nxtPtoken, as sent',
+      `?token=${TOKEN}&nxtPtoken=x&nxtPtoken=y`,
+    ],
+    ['an nxtPtoken alone, as sent', '?nxtPtoken=x'],
+  ])('counts %s on the same budget as the plain link', (_label, query) => {
+    const { perNetwork, open, openMany } = setup();
+    const url = `${LINK_PATH}${query}`;
+
+    expect(passCount(openMany(5, { url }))).toBe(5);
+    expect(perNetwork.size()).toBe(1);
+    expect(passCount(openMany(5))).toBe(5);
+    expect(statusOf(open({ url }))).toBe(303);
+    expect(statusOf(open())).toBe(303);
+  });
+
+  it('sends a flood with a rewritten query to try-again after 10, like any opening', () => {
+    const { open, openMany } = setup();
+    const url = `${LINK_PATH}?token=${TOKEN}&nxtPtoken=x&nxtPtoken=y`;
+
+    expect(passCount(openMany(10, { url }))).toBe(10);
+    expect(responseOf(open({ url })).headers.get('location')).toBe(
+      `${CONFIGURED.origin}${EMAIL_LINK_LANDINGS.tryAgain}`,
+    );
+  });
+});
+
+describe('the path as Next matches it (decoded, one trailing slash)', () => {
   it.each<[string, string]>([
     ['an escaped letter', '/auth/%76erify'],
     ['an escaped first segment', '/%61uth/verify'],
