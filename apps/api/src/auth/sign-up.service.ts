@@ -1,7 +1,8 @@
-import { Injectable, Logger, type OnModuleDestroy } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { Clock, Random } from '../common/clock-and-random.module';
 import { Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { AuthEmailDispatcher } from './auth-email-dispatcher';
 import { type ClientIpKey, perIpHits } from './auth-rate-limit-rules';
 import { AuthRateLimiter } from './auth-rate-limiter';
 import { AuthSecrets } from './auth-secrets';
@@ -9,8 +10,6 @@ import {
   type NormalisedIdentifier,
   normaliseIdentifier,
 } from './credential-rules';
-import { type AuthEmail, EmailSender } from './email-sender';
-import { SmtpSendError } from './loopback-smtp-email-sender';
 import { PasswordHasher } from './password-hasher';
 import { isReservedUsername } from './reserved-usernames';
 import {
@@ -136,40 +135,23 @@ export function isUsernameKeyConflict(error: unknown): boolean {
  * transaction; then one transaction that claims the username hold (the lock every sign-up of
  * that username waits on), replaces a stale row of that username, upserts the user by email and
  * upserts its one verification token. A registered email is never changed: its owner gets a notice.
- * The answer never says which email case it was. Mail leaves after the answer, never awaited; a
- * failed send is one warning with the user id only. Database errors propagate (503).
+ * The answer never says which email case it was. Mail leaves through `AuthEmailDispatcher`, after
+ * the answer. Database errors propagate (503).
  */
-/**
- * The kind and the user id only: never the address, the token or a provider's error, which can
- * quote them. An `SmtpSendError` message is safe by construction (step and reply code only).
- */
-export function sendFailureWarning(
-  kind: AuthEmail['kind'],
-  userId: string | null,
-  reason: unknown,
-): string {
-  const owner = userId === null ? 'a registered account' : `user ${userId}`;
-  const cause = reason instanceof SmtpSendError ? ` (${reason.message})` : '';
-  return `Sending the ${kind} email to ${owner} failed${cause}; not retried.`;
-}
-
 @Injectable()
-export class SignUpService implements OnModuleDestroy {
-  private readonly logger = new Logger(SignUpService.name);
-  private readonly sending = new Set<Promise<void>>();
-
+export class SignUpService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly limiter: AuthRateLimiter,
     private readonly secrets: AuthSecrets,
     private readonly hasher: PasswordHasher,
-    private readonly mailer: EmailSender,
+    private readonly mails: AuthEmailDispatcher,
     private readonly clock: Clock,
     private readonly random: Random,
   ) {}
 
   async signUp(attempt: SignUpAttempt): Promise<SignUpOutcome> {
-    if (!this.mailer.canSend()) return CLOSED;
+    if (!this.mails.canSend()) return CLOSED;
     const decision = await this.limiter.check(
       perIpHits(this.secrets.hmacKey(), 'sign-up', attempt.ip),
     );
@@ -203,7 +185,7 @@ export class SignUpService implements OnModuleDestroy {
     });
     if (registration.kind === 'username_taken') return USERNAME_TAKEN;
     if (registration.kind === 'pending') {
-      this.dispatch(
+      this.mails.dispatch(
         {
           kind: 'email_verification',
           to: email,
@@ -213,7 +195,7 @@ export class SignUpService implements OnModuleDestroy {
         registration.userId,
       );
     } else {
-      this.dispatch({ kind: 'sign_up_notice', to: email }, null);
+      this.mails.dispatch({ kind: 'sign_up_notice', to: email }, null);
     }
     return { kind: 'accepted', bindingToken };
   }
@@ -230,7 +212,7 @@ export class SignUpService implements OnModuleDestroy {
   async resendVerification(
     attempt: ResendVerificationAttempt,
   ): Promise<ResendVerificationOutcome> {
-    if (!this.mailer.canSend()) return CLOSED;
+    if (!this.mails.canSend()) return CLOSED;
     const decision = await this.limiter.check(
       perIpHits(
         this.secrets.hmacKey(),
@@ -255,7 +237,7 @@ export class SignUpService implements OnModuleDestroy {
     );
     if (pending !== null) {
       // The read matched `email = <this value>`, so it is the stored address.
-      this.dispatch(
+      this.mails.dispatch(
         {
           kind: 'email_verification',
           to: email,
@@ -290,18 +272,6 @@ export class SignUpService implements OnModuleDestroy {
     const now = this.clock.now().toISOString();
     const usernameKey = normaliseIdentifier(check.username);
     return (await this.isUsernameTaken(usernameKey, now)) ? TAKEN : AVAILABLE;
-  }
-
-  /** Waits for every send in progress. */
-  async settle(): Promise<void> {
-    while (this.sending.size > 0) {
-      await Promise.allSettled([...this.sending]);
-    }
-  }
-
-  /** Background work must not outlive the module. */
-  async onModuleDestroy(): Promise<void> {
-    await this.settle();
   }
 
   private newToken(): string {
@@ -425,35 +395,5 @@ export class SignUpService implements OnModuleDestroy {
       // Explicit: the lock wait above relies on READ COMMITTED re-reading the row.
       { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted },
     );
-  }
-
-  /**
-   * Not awaited by the caller; never rejects. `setImmediate` starts the send after this turn of
-   * the event loop, so after the answer is written. A synchronous throw in `send` is caught too.
-   */
-  private dispatch(email: AuthEmail, userId: string | null): void {
-    const sending: Promise<void> = new Promise<void>((resolve) => {
-      setImmediate(resolve);
-    })
-      .then(() => this.mailer.send(email))
-      .catch((reason: unknown) => {
-        this.warnSendFailed(email, userId, reason);
-      })
-      .finally(() => {
-        this.sending.delete(sending);
-      });
-    this.sending.add(sending);
-  }
-
-  private warnSendFailed(
-    email: AuthEmail,
-    userId: string | null,
-    reason: unknown,
-  ): void {
-    try {
-      this.logger.warn(sendFailureWarning(email.kind, userId, reason));
-    } catch {
-      // A failing logger must not become an unhandled rejection.
-    }
   }
 }

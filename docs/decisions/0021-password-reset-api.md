@@ -2,7 +2,7 @@
 
 Status: proposed (2026-11-29, OTA-140 slice 1). Details the three reset rows of [ADR 0015](0015-authentication.md) ("API sketch", "Auth tokens", "Rate limits") and changes none of its routes or numbers. It makes the two decisions ADR 0015 left open (an unconfirmed account, an account without a password) and amends one sentence of [ADR 0020](0020-sign-up-and-email-verification.md) (Decision 7 below). No schema migration, no new dependency, no new variable, no new error code. API only: the web pages (`ol_reset`, the 303) and onboarding are later slices.
 
-Built so far: nothing. Planned as four PRs (see Slices).
+Built so far: 1a (`AuthEmailDispatcher`, the `password_reset` mail kind and its dev template, `PASSWORD_RESET_LINK`). Planned as four PRs (see Slices).
 
 ## Context
 

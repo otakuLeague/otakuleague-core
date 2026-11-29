@@ -1,5 +1,8 @@
 import { connect } from 'node:net';
-import { EMAIL_VERIFICATION_LINK } from '@otakuleague/shared-types';
+import {
+  EMAIL_VERIFICATION_LINK,
+  PASSWORD_RESET_LINK,
+} from '@otakuleague/shared-types';
 import type { Clock, Random } from '../common/clock-and-random.module';
 import type { AuthEmail, EmailSender } from './email-sender';
 import { isEmailAddress } from './sign-up-rules';
@@ -71,13 +74,17 @@ export class SmtpSendError extends Error {
   }
 }
 
+/** The links a mail can carry, each defined once in shared types. */
+type MailedLink = typeof EMAIL_VERIFICATION_LINK | typeof PASSWORD_RESET_LINK;
+
 /** `<origin><path>?token=<token>`: the origin only, so credentials or a path in the URL never reach a mail. */
-export function verificationLink(webPublicUrl: string, token: string): string {
-  const link = new URL(
-    EMAIL_VERIFICATION_LINK.path,
-    new URL(webPublicUrl).origin,
-  );
-  link.searchParams.set(EMAIL_VERIFICATION_LINK.tokenParam, token);
+export function tokenLink(
+  target: MailedLink,
+  webPublicUrl: string,
+  token: string,
+): string {
+  const link = new URL(target.path, new URL(webPublicUrl).origin);
+  link.searchParams.set(target.tokenParam, token);
   return link.href;
 }
 
@@ -93,7 +100,7 @@ function contentOf(
           `${email.username},`,
           '',
           'Confirm your email address to finish signing up:',
-          verificationLink(webPublicUrl, email.token),
+          tokenLink(EMAIL_VERIFICATION_LINK, webPublicUrl, email.token),
           '',
           'If you did not sign up, ignore this email.',
         ],
@@ -104,6 +111,18 @@ function contentOf(
         body: [
           'Someone tried to create an OtakuLeague account with this email address.',
           'Your account has not changed. If it was you, sign in instead; otherwise ignore this email.',
+        ],
+      };
+    case 'password_reset':
+      return {
+        subject: 'Reset your OtakuLeague password',
+        body: [
+          `${email.username},`,
+          '',
+          'Choose a new password with this link. It works once and expires in one hour:',
+          tokenLink(PASSWORD_RESET_LINK, webPublicUrl, email.token),
+          '',
+          'If you did not ask for this, ignore this email: your password has not changed.',
         ],
       };
   }
