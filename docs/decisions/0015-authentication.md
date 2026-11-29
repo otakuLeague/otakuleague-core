@@ -795,7 +795,7 @@ Added 2026-11-23 (OTA-139 slice 1f-vii), written before the code. It puts "Resen
 
 ## Follow-up tickets
 - **OTA-139:** first criterion = runtime proof; hard verification; routes, cookies, limits and tests from this ADR; `engines.node >=24.7`; `Random.bytes(n)`. It also writes the **ADR 0003 addendum**: typed `session` and `clientIp` options on `apiClient()` (the client adds the key itself; no free-form headers), `retryAfterSeconds` on the rate-limited failure, and the new error codes `UNAUTHORIZED`, `INVALID_CREDENTIALS`, `AUTH_TOKEN_INVALID`, `TOO_MANY_REQUESTS`, `USERNAME_TAKEN`.
-- **OTA-140:** reset flow as above; avatar storage and Settings are not decided here and should be split out.
+- **OTA-140:** reset flow as above, detailed in [ADR 0021](0021-password-reset-api.md) (an unconfirmed account can reset and the reset confirms its email; an account without a password can reset and the link sets one); avatar storage and Settings are not decided here and should be split out.
 - **OTA-178, Farouk:** Brevo account (2FA, tracking off), domain DNS (DKIM, DMARC), env vars on Railway and Vercel, the Vercel checklist.
 - **OTA-179:** Build: Google sign-in (plus Farouk's Google Cloud OAuth client).
 - **OTA-149, OTA-147, OTA-152:** cutover steps above; privacy page (Brevo as processor, the session cookie, keyed hashes of IPs and identifiers kept under about 48 h: the longest window plus the daily cleanup, and never in the nightly backups; never-verified accounts and expired sessions do stay in those encrypted backups for their 60 days); `Viewer` in the header.
