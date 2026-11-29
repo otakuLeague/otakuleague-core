@@ -49,12 +49,16 @@ function setup(options: {
     .mockResolvedValueOnce(tokenRows);
   const tx = { $executeRaw: executeRaw };
   // Like Prisma: a throw inside the work rejects the transaction (and rolls it back).
-  const transaction = vi.fn(
-    (work: (client: typeof tx) => Promise<void>, _options?: object) =>
-      work(tx),
-  );
+  const transaction = vi.fn<
+    (
+      work: (client: typeof tx) => Promise<void>,
+      options?: object,
+    ) => Promise<void>
+  >((work) => work(tx));
   const hash = vi.fn(options.hash ?? (() => Promise.resolve(NEW_HASH)));
-  const revokeAll = vi.fn((_userId: string, _tx: unknown) => Promise.resolve());
+  const revokeAll = vi.fn<(userId: string, tx: unknown) => Promise<void>>(
+    () => Promise.resolve(),
+  );
   // No mail dispatcher and no Random: a mail or a drawn token would throw here.
   const service = new PasswordResetService(
     {

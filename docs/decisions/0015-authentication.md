@@ -792,6 +792,7 @@ Added 2026-11-23 (OTA-139 slice 1f-vii), written before the code. It puts "Resen
 
 ## Learnings
 (Filled in after OTA-139 and OTA-140.) So far: the ticket asked how to share a cookie across subdomains; reading ADR 0003 first showed the simpler answer is not to share one.
+- **OTA-140 confirm (ADR 0021 slice 1d).** The "one transaction" of the reset row needed a second read in front of it: without the live-token read before the hash, any caller makes the API run a 19 MiB argon2 hash per call. The read and the consume judge expiry at the same request instant, so a slow hash never kills a link that was live when the request began. Writing `revokeAll` (OTA-205) before the reset paid off: confirm added no second writer of `session_epoch`, only a third statement. The concurrency test needs the hash held (a gated fake `Argon2id`) so that both racers have read the token live before either transaction starts; without the gate the race usually resolves at the read and proves nothing.
 
 ## Follow-up tickets
 - **OTA-139:** first criterion = runtime proof; hard verification; routes, cookies, limits and tests from this ADR; `engines.node >=24.7`; `Random.bytes(n)`. It also writes the **ADR 0003 addendum**: typed `session` and `clientIp` options on `apiClient()` (the client adds the key itself; no free-form headers), `retryAfterSeconds` on the rate-limited failure, and the new error codes `UNAUTHORIZED`, `INVALID_CREDENTIALS`, `AUTH_TOKEN_INVALID`, `TOO_MANY_REQUESTS`, `USERNAME_TAKEN`.
