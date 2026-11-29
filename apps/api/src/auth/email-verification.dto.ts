@@ -14,12 +14,7 @@ import {
 import { PASSWORD_MAX } from './credential-rules';
 import { PasswordMaxLength } from './sign-in.dto';
 import { EmailAddress } from './sign-up.dto';
-
-/**
- * Upper bound on a token or bindingToken (ours are 43 characters). No pattern: a malformed token is
- * answered by the lookup (400 AUTH_TOKEN_INVALID), like an unknown one, never VALIDATION_FAILED.
- */
-export const AUTH_TOKEN_RAW_MAX = 128;
+import { AUTH_TOKEN_RAW_MAX } from './sign-up-rules';
 
 /** Optional means absent: an explicit null is refused, never read as "no binding". */
 const present = (_: object, value: unknown): boolean => value !== undefined;

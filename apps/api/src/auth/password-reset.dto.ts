@@ -1,8 +1,10 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { IDENTIFIER_MAX } from '@otakuleague/shared-types';
+import { IDENTIFIER_MAX, PASSWORD_MIN } from '@otakuleague/shared-types';
 import { IsNotEmpty, IsString, MaxLength, Validate } from 'class-validator';
-import { AUTH_TOKEN_RAW_MAX } from './email-verification.dto';
-import { EmailAddress } from './sign-up.dto';
+import { PASSWORD_MAX } from './credential-rules';
+import { PasswordMaxLength } from './sign-in.dto';
+import { EmailAddress, NotCommonPassword, SignUpPassword } from './sign-up.dto';
+import { AUTH_TOKEN_RAW_MAX } from './sign-up-rules';
 
 /**
  * ADR 0021 Decision 1: sign-up's email rule (at most 254 raw characters, then the shape after
@@ -36,4 +38,22 @@ export class PasswordResetCheckDto {
   @IsNotEmpty()
   @MaxLength(AUTH_TOKEN_RAW_MAX)
   readonly token!: string;
+}
+
+/**
+ * ADR 0021 Decision 3: the token exactly as check reads it, and a new password under sign-up's
+ * three rules (length after NFC, a digit or symbol, not common). A refused body is 400
+ * VALIDATION_FAILED before any counter, read or hash: it spends nothing and says nothing about the
+ * token. No message echoes either value.
+ */
+export class PasswordResetConfirmDto extends PasswordResetCheckDto {
+  @ApiProperty({
+    description: `The new password: ${PASSWORD_MIN} to ${PASSWORD_MAX} characters (code points after NFC), with a digit or symbol, and not on the common-password list in any letter case.`,
+    format: 'password',
+  })
+  @IsString()
+  @Validate(PasswordMaxLength)
+  @Validate(SignUpPassword)
+  @Validate(NotCommonPassword)
+  readonly newPassword!: string;
 }

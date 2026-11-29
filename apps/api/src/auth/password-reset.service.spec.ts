@@ -1,6 +1,8 @@
 import { createSecretKey } from 'node:crypto';
+import { HttpStatus } from '@nestjs/common';
 import { describe, expect, it, vi } from 'vitest';
 import { visitorKeyFromClientIp } from '../common/api-caller';
+import { ApiException } from '../common/api.exception';
 import type { Random } from '../common/clock-and-random.module';
 import type { PrismaService } from '../prisma/prisma.service';
 import type { AuthEmailDispatcher } from './auth-email-dispatcher';
@@ -10,7 +12,9 @@ import {
   type RateLimitDecision,
 } from './auth-rate-limit-rules';
 import type { AuthRateLimiter } from './auth-rate-limiter';
+import { AUTH_BUSY, type PasswordHasher } from './password-hasher';
 import { PasswordResetService } from './password-reset.service';
+import type { SessionService } from './session.service';
 import { hashAuthToken } from './sign-up-rules';
 
 // No database: every collaborator is a fake. The real flow: password-reset.integration.spec.ts.
@@ -20,36 +24,75 @@ const HMAC_KEY = createSecretKey(Buffer.alloc(32, 1));
 const NOW = new Date('2026-11-29T12:00:00.000Z');
 const TOKEN = 'fake-reset-token-'.padEnd(43, 'A');
 const USER_ID = '00000000-0000-4000-a000-000000000001';
+const NEW_PASSWORD = 'fake new password 1';
+const NEW_HASH = '$argon2id$fake-new-hash';
+
+type Sql = [TemplateStringsArray, ...unknown[]];
 
 function setup(options: {
   readonly check?: () => Promise<RateLimitDecision>;
   readonly read?: () => Promise<{ userId: string }[]>;
+  readonly hash?: () => Promise<string>;
+  /** Rows matched by confirm's two updates, in order: the user, then the token. */
+  readonly writes?: readonly [number, number];
 }) {
   const check = vi.fn(
     options.check ?? (() => Promise.resolve({ kind: 'allowed' } as const)),
   );
-  const queryRaw = vi.fn<
-    (sql: TemplateStringsArray, ...values: unknown[]) => Promise<unknown[]>
-  >(() => options.read?.() ?? Promise.resolve([{ userId: USER_ID }]));
-  // Only `$queryRaw` exists: a write, a transaction or a mail would throw here.
+  const queryRaw = vi.fn<(...sql: Sql) => Promise<unknown[]>>(
+    () => options.read?.() ?? Promise.resolve([{ userId: USER_ID }]),
+  );
+  const [userRows, tokenRows] = options.writes ?? [1, 1];
+  const executeRaw = vi
+    .fn<(...sql: Sql) => Promise<number>>()
+    .mockResolvedValueOnce(userRows)
+    .mockResolvedValueOnce(tokenRows);
+  const tx = { $executeRaw: executeRaw };
+  // Like Prisma: a throw inside the work rejects the transaction (and rolls it back).
+  const transaction = vi.fn(
+    (work: (client: typeof tx) => Promise<void>, _options?: object) =>
+      work(tx),
+  );
+  const hash = vi.fn(options.hash ?? (() => Promise.resolve(NEW_HASH)));
+  const revokeAll = vi.fn((_userId: string, _tx: unknown) => Promise.resolve());
+  // No mail dispatcher and no Random: a mail or a drawn token would throw here.
   const service = new PasswordResetService(
-    { $queryRaw: queryRaw } as unknown as PrismaService,
+    {
+      $queryRaw: queryRaw,
+      $transaction: transaction,
+    } as unknown as PrismaService,
     { check } as unknown as AuthRateLimiter,
     { hmacKey: () => HMAC_KEY },
     {} as AuthEmailDispatcher,
+    { hash } as unknown as PasswordHasher,
+    { revokeAll } as unknown as SessionService,
     { now: () => NOW },
     {} as Random,
   );
-  return { service, check, queryRaw };
+  return {
+    service,
+    check,
+    queryRaw,
+    hash,
+    transaction,
+    executeRaw,
+    revokeAll,
+    tx,
+  };
 }
+
+/** Each statement's text with `?` for its values, so a test can read its predicates. */
+const textOf = (call: Sql | undefined): string => call?.[0].join('?') ?? '';
 
 describe('PasswordResetService.checkToken', () => {
   it('counts the IP under password-reset-token first, then reads the SHA-256 of the token at the clock instant: live', async () => {
-    const { service, check, queryRaw } = setup({});
+    const { service, check, queryRaw, hash, transaction } = setup({});
 
     await expect(service.checkToken({ token: TOKEN, ip: IP })).resolves.toEqual(
       { kind: 'live' },
     );
+    expect(hash).not.toHaveBeenCalled();
+    expect(transaction).not.toHaveBeenCalled();
 
     expect(check).toHaveBeenCalledExactlyOnceWith(
       perIpHits(HMAC_KEY, 'password-reset-token', IP),
@@ -105,4 +148,115 @@ describe('PasswordResetService.checkToken', () => {
       );
     },
   );
+});
+
+describe('PasswordResetService.confirmReset (ADR 0021 Decision 3)', () => {
+  const attempt = { token: TOKEN, newPassword: NEW_PASSWORD, ip: IP };
+
+  it('counts the IP, reads at the instant, hashes once, then user, token and sessions in one READ COMMITTED transaction', async () => {
+    const mocks = setup({});
+    const { service, check, queryRaw, hash, transaction, executeRaw } = mocks;
+
+    await expect(service.confirmReset(attempt)).resolves.toEqual({
+      kind: 'password_changed',
+    });
+
+    expect(check).toHaveBeenCalledExactlyOnceWith(
+      perIpHits(HMAC_KEY, 'password-reset-token', IP),
+    );
+    const at = NOW.toISOString();
+    expect(queryRaw.mock.calls[0]?.slice(1)).toEqual([hashAuthToken(TOKEN), at]);
+    expect(hash).toHaveBeenCalledExactlyOnceWith(NEW_PASSWORD);
+    expect(transaction.mock.calls[0]?.[1]).toEqual({
+      isolationLevel: 'ReadCommitted',
+    });
+    const [user, token] = executeRaw.mock.calls;
+    expect(user?.slice(1)).toEqual([NEW_HASH, at, USER_ID]);
+    expect(textOf(user)).toContain('email_verified_at IS NOT NULL');
+    expect(textOf(user)).not.toMatch(/email_verified_at =|session_epoch/);
+    expect(token?.slice(1)).toEqual([at, hashAuthToken(TOKEN), USER_ID, at]);
+    for (const clause of [
+      "purpose = 'PASSWORD_RESET'",
+      'used_at IS NULL',
+      'expires_at > ?::timestamptz',
+    ]) {
+      expect(textOf(token)).toContain(clause);
+    }
+    expect(mocks.revokeAll).toHaveBeenCalledExactlyOnceWith(USER_ID, mocks.tx);
+    const order = [
+      check,
+      queryRaw,
+      hash,
+      transaction,
+      executeRaw,
+      mocks.revokeAll,
+    ].map((mock) => mock.mock.invocationCallOrder[0] ?? 0);
+    expect(order).toEqual([...order].sort((a, b) => a - b));
+    expect(executeRaw.mock.invocationCallOrder[1]).toBeLessThan(
+      mocks.revokeAll.mock.invocationCallOrder[0] ?? 0,
+    );
+  });
+
+  it('answers token_invalid to a dead token with no hash and no transaction (P4)', async () => {
+    const { service, hash, transaction } = setup({
+      read: () => Promise.resolve([]),
+    });
+
+    await expect(service.confirmReset(attempt)).resolves.toEqual({
+      kind: 'token_invalid',
+    });
+    expect(hash).not.toHaveBeenCalled();
+    expect(transaction).not.toHaveBeenCalled();
+  });
+
+  it('answers rate_limited before any read or hash', async () => {
+    const { service, queryRaw, hash } = setup({
+      check: () => Promise.resolve({ kind: 'limited', retryAfterSeconds: 42 }),
+    });
+
+    await expect(service.confirmReset(attempt)).resolves.toEqual({
+      kind: 'rate_limited',
+      retryAfterSeconds: 42,
+    });
+    expect(queryRaw).not.toHaveBeenCalled();
+    expect(hash).not.toHaveBeenCalled();
+  });
+
+  it('propagates AUTH_BUSY from the hasher with nothing spent: no transaction', async () => {
+    const busy = new ApiException(
+      HttpStatus.TOO_MANY_REQUESTS,
+      { code: AUTH_BUSY, message: 'fake busy' },
+      { retryAfterSeconds: 1 },
+    );
+    const { service, transaction } = setup({
+      hash: () => Promise.reject(busy),
+    });
+
+    await expect(service.confirmReset(attempt)).rejects.toBe(busy);
+    expect(transaction).not.toHaveBeenCalled();
+  });
+
+  it.each<[string, [number, number], number]>([
+    ['no confirmed user (Decision 7 gate)', [0, 1], 1],
+    ['a token spent or replaced since the read', [1, 0], 2],
+  ])(
+    'rolls back and answers token_invalid when the transaction finds %s: no revocation',
+    async (_, writes, statements) => {
+      const { service, executeRaw, revokeAll } = setup({ writes });
+
+      await expect(service.confirmReset(attempt)).resolves.toEqual({
+        kind: 'token_invalid',
+      });
+      expect(executeRaw).toHaveBeenCalledTimes(statements);
+      expect(revokeAll).not.toHaveBeenCalled();
+    },
+  );
+
+  it('propagates a database error from the transaction unchanged: never password_changed', async () => {
+    const outage = new Error('fake database outage');
+    const { service, transaction } = setup({});
+    transaction.mockRejectedValueOnce(outage);
+
+    await expect(service.confirmReset(attempt)).rejects.toBe(outage);
+  });
 });

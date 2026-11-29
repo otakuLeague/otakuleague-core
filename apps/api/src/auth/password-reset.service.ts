@@ -3,13 +3,19 @@ import { Clock, Random } from '../common/clock-and-random.module';
 import { Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuthEmailDispatcher } from './auth-email-dispatcher';
-import { type ClientIpKey, perIpHits } from './auth-rate-limit-rules';
+import {
+  type ClientIpKey,
+  perIpHits,
+  type RateLimitDecision,
+} from './auth-rate-limit-rules';
 import { AuthRateLimiter } from './auth-rate-limiter';
 import { AuthSecrets } from './auth-secrets';
 import {
   type NormalisedIdentifier,
   normaliseIdentifier,
 } from './credential-rules';
+import { PasswordHasher } from './password-hasher';
+import { SessionService } from './session.service';
 import { AUTH_TOKEN_BYTES, hashAuthToken } from './sign-up-rules';
 
 /** A reset link works for one hour from the request that issued it (ADR 0015, ADR 0021). */
@@ -49,7 +55,36 @@ export type PasswordResetCheckOutcome =
 const LIVE = { kind: 'live' } as const;
 const TOKEN_INVALID = { kind: 'token_invalid' } as const;
 
-/** The password reset routes of ADR 0021: request and check (confirm comes in slice 1d). */
+export interface PasswordResetConfirmAttempt {
+  /** As sent (bounded by PasswordResetConfirmDto); only its SHA-256 is looked up, never logged. */
+  readonly token: string;
+  /** Sign-up's rules already checked by the DTO; only ever passed to PasswordHasher.hash. */
+  readonly newPassword: string;
+  readonly ip: ClientIpKey;
+}
+
+/**
+ * The same one `token_invalid` as check (ADR 0021 "API"). AUTH_BUSY is not a kind: it is thrown by
+ * PasswordHasher before the transaction, so nothing is spent.
+ */
+export type PasswordResetConfirmOutcome =
+  | { readonly kind: 'password_changed' }
+  | { readonly kind: 'token_invalid' }
+  | { readonly kind: 'rate_limited'; readonly retryAfterSeconds: number };
+
+const PASSWORD_CHANGED = { kind: 'password_changed' } as const;
+
+/** Thrown inside the confirm transaction so Prisma rolls it back; caught right outside. */
+class TokenInvalidRollback extends Error {}
+
+const rateLimited = (
+  decision: Extract<RateLimitDecision, { kind: 'limited' }>,
+) => ({
+  kind: 'rate_limited' as const,
+  retryAfterSeconds: decision.retryAfterSeconds,
+});
+
+/** The password reset routes of ADR 0021: request, check and confirm. */
 @Injectable()
 export class PasswordResetService {
   constructor(
@@ -57,6 +92,8 @@ export class PasswordResetService {
     private readonly limiter: AuthRateLimiter,
     private readonly secrets: AuthSecrets,
     private readonly mails: AuthEmailDispatcher,
+    private readonly hasher: PasswordHasher,
+    private readonly sessions: SessionService,
     private readonly clock: Clock,
     private readonly random: Random,
   ) {}
@@ -76,12 +113,7 @@ export class PasswordResetService {
     const decision = await this.limiter.check(
       perIpHits(this.secrets.hmacKey(), 'password-reset-request', attempt.ip),
     );
-    if (decision.kind === 'limited') {
-      return {
-        kind: 'rate_limited',
-        retryAfterSeconds: decision.retryAfterSeconds,
-      };
-    }
+    if (decision.kind === 'limited') return rateLimited(decision);
     // Decision 4: the same 202 as an open sender, after the counter, before any token is written.
     if (!this.mails.canSend()) return ACCEPTED;
     const instant = this.clock.now();
@@ -114,20 +146,84 @@ export class PasswordResetService {
   async checkToken(
     attempt: PasswordResetCheckAttempt,
   ): Promise<PasswordResetCheckOutcome> {
-    const decision = await this.limiter.check(
-      perIpHits(this.secrets.hmacKey(), 'password-reset-token', attempt.ip),
-    );
-    if (decision.kind === 'limited') {
-      return {
-        kind: 'rate_limited',
-        retryAfterSeconds: decision.retryAfterSeconds,
-      };
-    }
+    const decision = await this.countTokenCall(attempt.ip);
+    if (decision.kind === 'limited') return rateLimited(decision);
     const userId = await this.findLiveResetToken(
       hashAuthToken(attempt.token),
       this.clock.now().toISOString(),
     );
     return userId === null ? TOKEN_INVALID : LIVE;
+  }
+
+  /**
+   * POST /auth/password-reset/confirm (ADR 0021 Decision 3). Order, never reordered: the IP under
+   * the counter check shares; one instant; check's live-token read, so a dead token is
+   * `token_invalid` before any hash (P4); exactly one `PasswordHasher.hash` outside any
+   * transaction (AUTH_BUSY is thrown there, nothing spent); then `replacePassword`. The account
+   * comes from the token row only. No session, no mail (the "password changed" mail is slice 1g).
+   * Logs nothing; database errors propagate (503), never a 204.
+   */
+  async confirmReset(
+    attempt: PasswordResetConfirmAttempt,
+  ): Promise<PasswordResetConfirmOutcome> {
+    const decision = await this.countTokenCall(attempt.ip);
+    if (decision.kind === 'limited') return rateLimited(decision);
+    // One instant per request: the read and the consume judge the same expiry, so a token live
+    // when the request began may be consumed after a slow hash (as email verification does).
+    const now = this.clock.now().toISOString();
+    const tokenHash = hashAuthToken(attempt.token);
+    const userId = await this.findLiveResetToken(tokenHash, now);
+    if (userId === null) return TOKEN_INVALID;
+    const passwordHash = await this.hasher.hash(attempt.newPassword);
+    return this.replacePassword(userId, tokenHash, passwordHash, now);
+  }
+
+  /** Decision 5: check and confirm share this one counter, 10 per IP per 15 min, /64 only. */
+  private countTokenCall(ip: ClientIpKey): Promise<RateLimitDecision> {
+    return this.limiter.check(
+      perIpHits(this.secrets.hmacKey(), 'password-reset-token', ip),
+    );
+  }
+
+  /**
+   * One READ COMMITTED transaction, locks in the house order app_user, auth_token, auth_session:
+   * (1) the new hash, confirmed users only (Decision 7 gate; `email_verified_at` is never
+   * written), which locks the user, so a racing confirm waits here and then finds the token used;
+   * (2) the atomic consume, re-checking every liveness predicate at `now` and the owner; (3)
+   * `revokeAll` (epoch + 1, sessions deleted; the one writer of `session_epoch` besides sign out
+   * everywhere). Either update not matching exactly one row throws, so the hash of (1) is rolled
+   * back: `token_invalid`.
+   */
+  private async replacePassword(
+    userId: string,
+    tokenHash: Uint8Array<ArrayBuffer>,
+    passwordHash: string,
+    now: string,
+  ): Promise<PasswordResetConfirmOutcome> {
+    try {
+      await this.prisma.$transaction(
+        async (tx): Promise<void> => {
+          const changed = await tx.$executeRaw`
+            UPDATE app_user SET password_hash = ${passwordHash},
+              updated_at = ${now}::timestamptz
+            WHERE id = ${userId}::uuid AND email_verified_at IS NOT NULL`;
+          if (changed !== 1) throw new TokenInvalidRollback();
+          const consumed = await tx.$executeRaw`
+            UPDATE auth_token SET used_at = ${now}::timestamptz
+            WHERE token_hash = ${tokenHash} AND user_id = ${userId}::uuid
+              AND purpose = 'PASSWORD_RESET'::auth_token_purpose
+              AND used_at IS NULL AND expires_at > ${now}::timestamptz`;
+          if (consumed !== 1) throw new TokenInvalidRollback();
+          await this.sessions.revokeAll(userId, tx);
+        },
+        // Explicit: revokeAll and the lock wait above rely on READ COMMITTED re-reading the row.
+        { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted },
+      );
+    } catch (error) {
+      if (error instanceof TokenInvalidRollback) return TOKEN_INVALID;
+      throw error;
+    }
+    return PASSWORD_CHANGED;
   }
 
   /**

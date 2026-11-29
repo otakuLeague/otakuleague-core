@@ -35,6 +35,13 @@ export function isEmailAddress(email: NormalisedIdentifier): boolean {
 /** Random bytes in a verification token and in a sign-up's bindingToken (ADR 0015), and a password-reset token (ADR 0021). */
 export const AUTH_TOKEN_BYTES = 32;
 
+/**
+ * Upper bound on any token a body carries: verification token, bindingToken, reset token (ours are
+ * 43 characters). No pattern: a malformed token is answered by the lookup (400
+ * AUTH_TOKEN_INVALID), like an unknown one, never VALIDATION_FAILED.
+ */
+export const AUTH_TOKEN_RAW_MAX = 128;
+
 /** What `auth_token` stores for a token and its binding: the SHA-256, never the token. */
 export function hashAuthToken(token: string): Uint8Array<ArrayBuffer> {
   return createHash('sha256').update(token, 'utf8').digest();

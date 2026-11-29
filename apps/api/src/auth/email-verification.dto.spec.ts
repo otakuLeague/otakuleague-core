@@ -4,10 +4,10 @@ import { describe, expect, it, vi } from 'vitest';
 import { createValidationPipe } from '../common/validation';
 import { PASSWORD_MAX } from './credential-rules';
 import {
-  AUTH_TOKEN_RAW_MAX,
   EmailVerificationConfirmDto,
   EmailVerificationResendDto,
 } from './email-verification.dto';
+import { AUTH_TOKEN_RAW_MAX } from './sign-up-rules';
 
 const TOKEN = 'fake-verification-token-'.padEnd(43, 'A');
 const BINDING = 'fake-binding-token-'.padEnd(43, 'B');
