@@ -49,15 +49,7 @@ export type PasswordResetCheckOutcome =
 const LIVE = { kind: 'live' } as const;
 const TOKEN_INVALID = { kind: 'token_invalid' } as const;
 
-/**
- * POST /auth/password-reset/request (ADR 0021 Decision 1). Order, never reordered: the attempt is
- * counted per IP (then per /48 for IPv6); a closed sender is `accepted` with nothing written; one
- * instant; `normaliseIdentifier`; the token drawn in every branch; one transaction that locks the
- * confirmed account by email and upserts its one reset token (a new hash cancels the older link).
- * Only a confirmed account gets a mail, through `AuthEmailDispatcher` after the answer. No hash,
- * no read of `password_hash`, no counter keyed by the email; logs nothing but a failed send (user
- * id only, in the dispatcher). Database errors propagate (503): never a silent pass.
- */
+/** The password reset routes of ADR 0021: request and check (confirm comes in slice 1d). */
 @Injectable()
 export class PasswordResetService {
   constructor(
@@ -69,6 +61,15 @@ export class PasswordResetService {
     private readonly random: Random,
   ) {}
 
+  /**
+   * POST /auth/password-reset/request (ADR 0021 Decision 1). Order, never reordered: the attempt is
+   * counted per IP (then per /48 for IPv6); a closed sender is `accepted` with nothing written; one
+   * instant; `normaliseIdentifier`; the token drawn in every branch; one transaction that locks the
+   * confirmed account by email and upserts its one reset token (a new hash cancels the older link).
+   * Only a confirmed account gets a mail, through `AuthEmailDispatcher` after the answer. No hash,
+   * no read of `password_hash`, no counter keyed by the email; logs nothing but a failed send (user
+   * id only, in the dispatcher). Database errors propagate (503): never a silent pass.
+   */
   async requestReset(
     attempt: PasswordResetRequestAttempt,
   ): Promise<PasswordResetRequestOutcome> {

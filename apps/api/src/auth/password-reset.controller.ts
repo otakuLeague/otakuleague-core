@@ -136,8 +136,9 @@ export class PasswordResetController {
           { retryAfterSeconds: outcome.retryAfterSeconds },
         );
       default: {
-        const unreachable: never = outcome;
-        return unreachable;
+        // Only `live` may give a 204: an outcome added later without a case is a 500, never a pass.
+        const unhandled: never = outcome;
+        throw new Error('Unhandled reset check outcome', { cause: unhandled });
       }
     }
   }

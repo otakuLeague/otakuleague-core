@@ -177,8 +177,9 @@ export function signInHits(
 /**
  * A route's keys counted per IP: the IP (an IPv6 cut to its /64) under PER_IP_LIMITS, then, for a
  * route in PER_IPV6_SITE_LIMITS and an IPv6 caller only, its /48 under that rule. The /64 goes
- * first, so a /64 refused at its own limit never spends its site's budget (G2). The route is in
- * every key, so no two routes share a counter.
+ * first, so a /64 refused at its own limit never spends its site's budget (G2). The key's name is
+ * in every counter, so there is one counter per PER_IP_LIMITS key; `password-reset-token` is
+ * shared by check and confirm (ADR 0021 Decision 5).
  */
 export function perIpHits(
   hmacKey: KeyObject,

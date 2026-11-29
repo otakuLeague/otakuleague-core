@@ -579,6 +579,7 @@ describe('POST /auth/password-reset (ADR 0021)', () => {
       ],
       [400, 'the token of a pending account (Decision 7)', RESET, at(DAY)],
       [400, 'the token of an unverified account, no deadline', RESET, null],
+      [400, 'the token of a stale pending account', RESET, at(-MINUTE)],
     ])(
       'answers %i to %s, changing nothing',
       async (status, _, row, pending) => {
@@ -592,6 +593,7 @@ describe('POST /auth/password-reset (ADR 0021)', () => {
         const response = await resetCheck({ token: 'fake-seeded-token' });
 
         expect(response.status).toBe(status);
+        expect(response.headers['cache-control']).toBe('no-store');
         if (status === 400) expect(response.body).toEqual(TOKEN_INVALID);
         expect(await snapshot(userId)).toEqual(before);
       },
@@ -609,6 +611,7 @@ describe('POST /auth/password-reset (ADR 0021)', () => {
         const response = await resetCheck({ token }).expect(400, TOKEN_INVALID);
 
         expect(response.text).not.toContain(token);
+        expect(response.headers['cache-control']).toBe('no-store');
         expect(await tokenCounter()).toEqual(
           expect.objectContaining({ count: 1 }),
         );
@@ -633,7 +636,9 @@ describe('POST /auth/password-reset (ADR 0021)', () => {
         expect((response.body as ApiError).error.code).toBe(
           'VALIDATION_FAILED',
         );
-        expect(response.text).not.toContain(UNKNOWN_TOKEN);
+        const sent = body.token;
+        if (typeof sent === 'string' && sent !== '')
+          expect(response.text).not.toContain(sent);
         expect(await prisma.authRateLimit.count()).toBe(0);
       },
     );
