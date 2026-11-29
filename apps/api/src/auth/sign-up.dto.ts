@@ -22,7 +22,8 @@ import { isEmailAddress, USERNAME_RULE_MESSAGE } from './sign-up-rules';
 
 /**
  * The raw length first, so a long string is refused before normaliseIdentifier reads it. Shared
- * with EmailVerificationResendDto: resend accepts exactly the addresses sign-up does.
+ * with EmailVerificationResendDto and PasswordResetRequestDto: both accept exactly the addresses
+ * sign-up does.
  */
 @ValidatorConstraint({ name: 'emailAddress' })
 export class EmailAddress implements ValidatorConstraintInterface {
