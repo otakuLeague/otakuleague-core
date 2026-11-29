@@ -201,6 +201,7 @@ export function isEmailVerificationConfirmResponse(
 export function isEmailVerificationResendResponse(
   value: unknown,
 ): value is EmailVerificationResendResponse {
+  // The predicate is wider than the type: it accepts extra keys, and nothing reads the body.
   return isRecord(value);
 }
 

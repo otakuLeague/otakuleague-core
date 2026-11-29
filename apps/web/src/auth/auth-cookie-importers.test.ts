@@ -31,6 +31,8 @@ const DEFINITION = 'src/auth/auth-cookies.ts';
 const SIGN_UP_ACTION = 'src/auth/sign-up-action.ts';
 const VERIFY_EMAIL_LINK = 'src/auth/verify-email-link.ts';
 const FLASH_EMAIL = 'src/auth/flash-email.ts';
+const CHECK_EMAIL_LEDE = 'app/auth/check-email/check-email-lede.tsx';
+const RESEND_ACTION = 'src/auth/resend-verification-action.ts';
 const CONFIRM_EMAIL_ACTION = 'src/auth/confirm-email-action.ts';
 
 const PINNED: Readonly<Record<string, readonly string[]>> = {
@@ -39,6 +41,11 @@ const PINNED: Readonly<Record<string, readonly string[]>> = {
   verifyCookie: [DEFINITION, CONFIRM_EMAIL_ACTION, VERIFY_EMAIL_LINK],
   clearedVerifyCookie: [DEFINITION, CONFIRM_EMAIL_ACTION],
   flashCookie: [DEFINITION, FLASH_EMAIL, SIGN_UP_ACTION],
+};
+
+// The flash's reader is not an auth cookie helper (N42): it stays out of the 5-file count above.
+const PINNED_READERS: Readonly<Record<string, readonly string[]>> = {
+  readFlashEmail: [FLASH_EMAIL, CHECK_EMAIL_LEDE, RESEND_ACTION],
 };
 
 const filesNaming = (helper: string) =>
@@ -77,6 +84,13 @@ describe('auth cookie import gate', () => {
   });
 
   it.each(Object.entries(PINNED))(
+    'finds %s only in its pinned files',
+    (helper, files) => {
+      expect(filesNaming(helper)).toEqual([...files].sort());
+    },
+  );
+
+  it.each(Object.entries(PINNED_READERS))(
     'finds %s only in its pinned files',
     (helper, files) => {
       expect(filesNaming(helper)).toEqual([...files].sort());

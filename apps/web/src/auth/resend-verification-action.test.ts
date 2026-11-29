@@ -17,6 +17,7 @@ const mocks = vi.hoisted(() => ({
   reportClientIpUnknown: vi.fn(),
   reportAuthCallFault: vi.fn(),
   requestHeaders: new Headers(),
+  headersCall: vi.fn(),
 }));
 vi.mock('./credential-call', async (importOriginal) => ({
   ...(await importOriginal<typeof import('./credential-call')>()),
@@ -31,7 +32,10 @@ vi.mock('next/headers', () => ({
       set: mocks.otherCookieCall,
       delete: mocks.otherCookieCall,
     }),
-  headers: () => Promise.resolve(mocks.requestHeaders),
+  headers: () => {
+    mocks.headersCall();
+    return Promise.resolve(mocks.requestHeaders);
+  },
 }));
 vi.mock('./auth-reports', async (importOriginal) => ({
   ...(await importOriginal<typeof import('./auth-reports')>()),
@@ -211,6 +215,7 @@ describe('resendVerificationAction', () => {
         kind: 'off_on_preview',
       });
       expectUntouched();
+      expect(mocks.headersCall).not.toHaveBeenCalled();
     },
   );
 
@@ -240,5 +245,11 @@ describe('resendVerificationAction', () => {
     mocks.credentialCall.mockRejectedValue(configurationError);
     await expect(resendVerificationAction()).rejects.toBe(configurationError);
     expectOnlyTheFlashRead();
+  });
+
+  it('exports only resendVerificationAction (every export is a public endpoint)', async () => {
+    expect(Object.keys(await import('./resend-verification-action'))).toEqual([
+      'resendVerificationAction',
+    ]);
   });
 });

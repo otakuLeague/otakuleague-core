@@ -175,8 +175,10 @@ describe('reportAuthCallFault', () => {
     const linkReporters = await import('./auth-reports');
     linkReporters.reportClientIpUnknown('email-confirm', 5_000);
     linkReporters.reportAuthCallFault('email-confirm', 'configuration', 5_000);
-    linkReporters.reportClientIpUnknown('email-resend', 605_000);
-    linkReporters.reportAuthCallFault('email-resend', 'invalid_response', 1);
+    vi.resetModules();
+    const resendReporters = await import('./auth-reports');
+    resendReporters.reportClientIpUnknown('email-resend', 5_000);
+    resendReporters.reportAuthCallFault('email-resend', 'invalid_response', 5_000);
 
     const sent = mocks.captureMessage.mock.calls.map(
       ([, context]: unknown[]) => context,
