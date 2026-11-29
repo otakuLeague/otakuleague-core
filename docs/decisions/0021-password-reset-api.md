@@ -172,7 +172,7 @@ Not a gate, recorded: **hash slots are shared with sign-in.** A flood of sign-in
 - **Slices.** One PR cannot hold this: comparable routes took 690 to 1,838 lines. Seven PRs, each inert in production (the sender is closed, so no token exists):
   - **1a groundwork** (built: about 545 changed lines, most of them tests): `AuthEmailDispatcher` moved out of `SignUpService` with its tests, the `password_reset` mail kind, its dev SMTP template, `PASSWORD_RESET_LINK`. No route.
   - **1b request** (built: about 755 changed lines without the ADR, most of them the integration spec): service, controller, DTO, limits (with the /48 entry), integration tests; the mail kind and its template lose `username`; an unconfirmed account is unknown.
-  - **1c check** (about 170): the shared token read, the route, the `password-reset-token` limit, tests (1 h with a stepping clock, older token cancelled, not consumed, unconfirmed account dead).
+  - **1c check** (built: about 480 changed lines, most of them tests): the shared token read, the route, the `password-reset-token` limit, tests (1 h with a stepping clock, older token cancelled, not consumed, unconfirmed account dead).
   - **1d confirm** (about 390): the transaction, the DTO, tests (concurrent confirms, sessions refused, unconfirmed account refused), ADR 0015 "Learnings".
   - **1e link** (about 90, any time after 1b; gate a, API half): `PASSWORD_RESET_LINK` and `tokenLink` in fragment form, the Sentry scrubbing tests.
   - **1f cooldown** (about 80, after 1b; gate c): one predicate in the request transaction, boundary tests. 1f must add two concurrency integration cases: parallel requests for one account (one row, no 5xx) and a request racing the expired-token cleanup.

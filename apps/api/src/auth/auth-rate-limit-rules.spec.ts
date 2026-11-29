@@ -63,13 +63,14 @@ describe('SIGN_IN_LIMITS', () => {
 });
 
 describe('PER_IP_LIMITS', () => {
-  it('pins the ADR 0015 numbers: sign-up 5 per IP per hour, confirm 10 per IP per 15 min, resend 10 per IP per hour, availability 60 per IP per minute, reset request 10 per IP per hour', () => {
+  it('pins the ADR 0015 numbers: sign-up 5 per IP per hour, confirm 10 per IP per 15 min, resend 10 per IP per hour, availability 60 per IP per minute, reset request 10 per IP per hour, reset token 10 per IP per 15 min', () => {
     expect(PER_IP_LIMITS).toEqual({
       'sign-up': { limit: 5, windowMs: 60 * 60_000 },
       'email-verification-confirm': { limit: 10, windowMs: 15 * 60_000 },
       'email-verification-resend': { limit: 10, windowMs: 60 * 60_000 },
       'username-availability': { limit: 60, windowMs: 60_000 },
       'password-reset-request': { limit: 10, windowMs: 60 * 60_000 },
+      'password-reset-token': { limit: 10, windowMs: 15 * 60_000 },
     });
   });
 
@@ -217,16 +218,19 @@ describe('perIpHits', () => {
     ]);
   });
 
-  it('counts an IPv6 email-verification-confirm once: no site rule', () => {
-    const ip = ipKey('2001:db8:aa:1::9');
+  it.each(['email-verification-confirm', 'password-reset-token'] as const)(
+    'counts an IPv6 %s once: no site rule',
+    (route) => {
+      const ip = ipKey('2001:db8:aa:1::9');
 
-    expect(perIpHits(HMAC_KEY, 'email-verification-confirm', ip)).toEqual([
-      {
-        key: rateLimitKey(HMAC_KEY, 'email-verification-confirm', 'ip', [ip]),
-        rule: PER_IP_LIMITS['email-verification-confirm'],
-      },
-    ]);
-  });
+      expect(perIpHits(HMAC_KEY, route, ip)).toEqual([
+        {
+          key: rateLimitKey(HMAC_KEY, route, 'ip', [ip]),
+          rule: PER_IP_LIMITS[route],
+        },
+      ]);
+    },
+  );
 
   it.each([
     'sign-up',

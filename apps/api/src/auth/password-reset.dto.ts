@@ -1,6 +1,7 @@
 import { ApiProperty } from '@nestjs/swagger';
 import { IDENTIFIER_MAX } from '@otakuleague/shared-types';
-import { IsString, MaxLength, Validate } from 'class-validator';
+import { IsNotEmpty, IsString, MaxLength, Validate } from 'class-validator';
+import { AUTH_TOKEN_RAW_MAX } from './email-verification.dto';
 import { EmailAddress } from './sign-up.dto';
 
 /**
@@ -19,4 +20,20 @@ export class PasswordResetRequestDto {
   @MaxLength(IDENTIFIER_MAX)
   @Validate(EmailAddress)
   readonly email!: string;
+}
+
+/**
+ * ADR 0021 "API": at most 128 characters and no pattern, so a malformed token is the lookup's 400
+ * AUTH_TOKEN_INVALID, like an unknown one. A missing, empty, null or over-long token is 400
+ * VALIDATION_FAILED before any counter. No message echoes the value.
+ */
+export class PasswordResetCheckDto {
+  @ApiProperty({
+    description: 'The token from the reset link.',
+    maxLength: AUTH_TOKEN_RAW_MAX,
+  })
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(AUTH_TOKEN_RAW_MAX)
+  readonly token!: string;
 }

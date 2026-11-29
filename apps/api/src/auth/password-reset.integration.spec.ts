@@ -12,6 +12,7 @@ import {
   it,
   vi,
 } from 'vitest';
+import { visitorKeyFromClientIp } from '../common/api-caller';
 import { Clock } from '../common/clock-and-random.module';
 import { InternalKeySettings } from '../common/internal-key.guard';
 import type { Prisma } from '../generated/prisma/client';
@@ -19,8 +20,14 @@ import { PrismaService } from '../prisma/prisma.service';
 import { createTestApp, SequentialRandom } from '../testing/test-app';
 import { truncateAllTables } from '../testing/test-database';
 import { AuthEmailDispatcher } from './auth-email-dispatcher';
+import { clientIpKey, perIpHits } from './auth-rate-limit-rules';
+import { AuthSecrets } from './auth-secrets';
 import { type AuthEmail, EmailSender } from './email-sender';
-import { RESET_REQUEST_LIMITED_MESSAGE } from './password-reset.controller';
+import {
+  RESET_REQUEST_LIMITED_MESSAGE,
+  RESET_TOKEN_INVALID_MESSAGE,
+  RESET_TOKEN_LIMITED_MESSAGE,
+} from './password-reset.controller';
 import { hashAuthToken } from './sign-up-rules';
 
 const NOW = new Date('2026-11-29T12:00:00.000Z');
@@ -37,6 +44,13 @@ const MEMBER1 = 'member1@example.test';
 const LIMITED = {
   error: { code: 'TOO_MANY_REQUESTS', message: RESET_REQUEST_LIMITED_MESSAGE },
 };
+const TOKEN_INVALID = {
+  error: { code: 'AUTH_TOKEN_INVALID', message: RESET_TOKEN_INVALID_MESSAGE },
+};
+const TOKEN_LIMITED = {
+  error: { code: 'TOO_MANY_REQUESTS', message: RESET_TOKEN_LIMITED_MESSAGE },
+};
+const UNKNOWN_TOKEN = 'fake-unknown-reset-token-'.padEnd(43, 'A');
 
 const at = (offsetMs: number): Date => new Date(NOW.getTime() + offsetMs);
 /** Outside SequentialRandom's ids (variant 8), so a seeded row never collides with a new one. */
@@ -83,7 +97,7 @@ const addressOfLength = (total: number): string => {
   return `${'a'.repeat(64)}@${labels.join('.')}`;
 };
 
-describe('POST /auth/password-reset/request (ADR 0021 Decision 1)', () => {
+describe('POST /auth/password-reset (ADR 0021)', () => {
   let app: INestApplication<App>;
   let prisma: PrismaService;
   let dispatcher: AuthEmailDispatcher;
@@ -474,5 +488,199 @@ describe('POST /auth/password-reset/request (ADR 0021 Decision 1)', () => {
       verification,
     );
     expect(await snapshot(otherId)).toEqual(other);
+  });
+  describe('check (Decision 2): reads the token, never spends it', () => {
+    type SeededToken = Parameters<typeof seedToken>[2];
+    const RESET: SeededToken = { purpose: 'PASSWORD_RESET' };
+    const resetCheck = (body: object, headers: Record<string, string> = WEB) =>
+      request(app.getHttpServer())
+        .post('/auth/password-reset/check')
+        .set(headers)
+        .send(body);
+
+    async function issuedToken(): Promise<string> {
+      await resetRequest({ email: MEMBER1 }).expect(202, {});
+      return lastResetToken();
+    }
+
+    /** This route's own counter for IP, so a test sees exactly what check wrote. */
+    async function tokenCounter() {
+      const ip = clientIpKey(visitorKeyFromClientIp(IP));
+      if (ip === null) throw new Error(`${IP} is a client IP`);
+      const [hit] = perIpHits(
+        app.get(AuthSecrets).hmacKey(),
+        'password-reset-token',
+        ip,
+      );
+      return prisma.authRateLimit.findUnique({
+        where: { key: Uint8Array.from(hit.key) },
+      });
+    }
+
+    it('answers a live token 204 twice: nothing spent, only its counter written, the token never logged', async () => {
+      const userId = await seedAccount(1);
+      const token = await issuedToken();
+      const before = await snapshot(userId);
+      const logged = (['log', 'warn', 'error', 'debug'] as const).map((level) =>
+        vi.spyOn(Logger.prototype, level).mockImplementation(() => undefined),
+      );
+
+      const replay = [
+        await resetCheck({ token }).expect(204),
+        await resetCheck({ token }).expect(204),
+      ];
+
+      for (const response of replay) {
+        expect(response.text).toBe('');
+        expect(response.headers['cache-control']).toBe('no-store');
+      }
+
+      expect(await snapshot(userId)).toEqual(before);
+      expect(await prisma.authRateLimit.count()).toBe(2);
+      expect(await tokenCounter()).toEqual(
+        expect.objectContaining({ count: 2, windowStart: NOW }),
+      );
+      for (const spy of logged) {
+        expect(JSON.stringify(spy.mock.calls)).not.toContain(token);
+      }
+    });
+
+    it('is dead at exactly created_at + 1 h: live 1 ms before, 400 at and after', async () => {
+      await seedAccount(1);
+      const token = await issuedToken();
+
+      clock.offsetMs = HOUR - 1;
+      await resetCheck({ token }).expect(204);
+      clock.offsetMs = HOUR;
+      await resetCheck({ token }).expect(400, TOKEN_INVALID);
+      clock.offsetMs = HOUR + 1;
+      await resetCheck({ token }).expect(400, TOKEN_INVALID);
+    });
+
+    it('answers 400 to the older token once a new one is requested, 204 to the new one', async () => {
+      await seedAccount(1);
+      const older = await issuedToken();
+      clock.offsetMs = 16 * MINUTE;
+      const newer = await issuedToken();
+
+      await resetCheck({ token: older }).expect(400, TOKEN_INVALID);
+      await resetCheck({ token: newer }).expect(204);
+    });
+
+    // Seeded as 1b never issues them; `pending` set means unconfirmed with that deadline.
+    it.each<[number, string, SeededToken, Date | null | undefined]>([
+      [204, 'a live reset token (control)', RESET, undefined],
+      [400, 'a used reset token', { ...RESET, usedAt: at(-MINUTE) }, undefined],
+      [
+        400,
+        'a verification token',
+        { purpose: 'EMAIL_VERIFICATION' },
+        undefined,
+      ],
+      [400, 'the token of a pending account (Decision 7)', RESET, at(DAY)],
+      [400, 'the token of an unverified account, no deadline', RESET, null],
+    ])(
+      'answers %i to %s, changing nothing',
+      async (status, _, row, pending) => {
+        const userId = await seedAccount(
+          1,
+          pending === undefined ? undefined : { pendingExpiresAt: pending },
+        );
+        await seedToken('fake-seeded-token', userId, row);
+        const before = await snapshot(userId);
+
+        const response = await resetCheck({ token: 'fake-seeded-token' });
+
+        expect(response.status).toBe(status);
+        if (status === 400) expect(response.body).toEqual(TOKEN_INVALID);
+        expect(await snapshot(userId)).toEqual(before);
+      },
+    );
+
+    it.each([
+      ['an unknown token', UNKNOWN_TOKEN],
+      ['a malformed token', 'not a token; at all'],
+      ['a token of 128 characters', 'A'.repeat(128)],
+    ])(
+      'answers %s with the one 400 AUTH_TOKEN_INVALID, counted, never echoed',
+      async (_, token) => {
+        await seedAccount(1);
+
+        const response = await resetCheck({ token }).expect(400, TOKEN_INVALID);
+
+        expect(response.text).not.toContain(token);
+        expect(await tokenCounter()).toEqual(
+          expect.objectContaining({ count: 1 }),
+        );
+      },
+    );
+
+    it.each<[string, Record<string, unknown>]>([
+      ['a missing token', {}],
+      ['a null token', { token: null }],
+      ['an empty token', { token: '' }],
+      ['a number', { token: 42 }],
+      ['a token of 129 characters', { token: 'A'.repeat(129) }],
+      [
+        'a userId field (the account never comes from the body)',
+        { token: UNKNOWN_TOKEN, userId: id(1) },
+      ],
+    ])(
+      'answers 400 VALIDATION_FAILED to %s, before any counter',
+      async (_, body) => {
+        const response = await resetCheck(body).expect(400);
+
+        expect((response.body as ApiError).error.code).toBe(
+          'VALIDATION_FAILED',
+        );
+        expect(response.text).not.toContain(UNKNOWN_TOKEN);
+        expect(await prisma.authRateLimit.count()).toBe(0);
+      },
+    );
+
+    it.each<[string, Record<string, string>, number, string]>([
+      [
+        'no X-Client-Ip',
+        { 'X-Internal-Api-Key': FAKE_KEY },
+        400,
+        'BAD_REQUEST',
+      ],
+      ['no internal key', { 'X-Client-Ip': IP }, 403, 'INTERNAL_KEY_REQUIRED'],
+      [
+        'the preview key',
+        { ...WEB, 'X-Internal-Api-Key': FAKE_PREVIEW_KEY },
+        403,
+        'INTERNAL_KEY_REQUIRED',
+      ],
+    ])(
+      'answers %s with %i, before any counter',
+      async (_, headers, status, code) => {
+        const response = await resetCheck(
+          { token: UNKNOWN_TOKEN },
+          headers,
+        ).expect(status);
+
+        expect((response.body as ApiError).error.code).toBe(code);
+        expect(await prisma.authRateLimit.count()).toBe(0);
+      },
+    );
+
+    it('refuses the 11th check from one IP in 15 min, even with a live token; another IP, then the next window, get 204', async () => {
+      await seedAccount(1);
+      const token = await issuedToken();
+      for (let n = 0; n < 9; n += 1) {
+        await resetCheck({ token: UNKNOWN_TOKEN }).expect(400, TOKEN_INVALID);
+      }
+      await resetCheck({ token }).expect(204);
+
+      const refused = await resetCheck({ token }).expect(429);
+
+      expect(refused.body).toEqual(TOKEN_LIMITED);
+      expect(refused.headers['retry-after']).toBe('900');
+      expect(refused.headers['cache-control']).toBe('no-store');
+      await resetCheck({ token }, from(OTHER_IP)).expect(204);
+      clock.offsetMs = 15 * MINUTE;
+      await resetCheck({ token }).expect(204);
+    });
   });
 });

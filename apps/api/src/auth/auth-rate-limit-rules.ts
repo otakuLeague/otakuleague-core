@@ -41,6 +41,8 @@ export const PER_IP_LIMITS = {
   /** ADR 0020 Addendum (1e-iii) A2: about 86,400 names per IP per day. */
   'username-availability': { limit: 60, windowMs: MINUTE_MS },
   'password-reset-request': { limit: 10, windowMs: HOUR_MS },
+  /** ADR 0021 Decision 5: reset check and confirm share it (named for the resource); /64 only. */
+  'password-reset-token': { limit: 10, windowMs: 15 * MINUTE_MS },
 } as const satisfies Record<string, RateLimitRule>;
 
 /**
