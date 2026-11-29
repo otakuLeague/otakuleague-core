@@ -2,11 +2,11 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { ACTION_THROTTLED_TEXT } from './action-throttle-text';
-import { signOutStateFromThrow } from './sign-out-state';
+import { actionThrownStateFrom } from './action-thrown-state';
 
-describe('signOutStateFromThrow', () => {
+describe('actionThrownStateFrom', () => {
   it('is throttled for an Error whose message is exactly the 429 body', () => {
-    expect(signOutStateFromThrow(new Error(ACTION_THROTTLED_TEXT))).toEqual({
+    expect(actionThrownStateFrom(new Error(ACTION_THROTTLED_TEXT))).toEqual({
       kind: 'throttled',
     });
   });
@@ -18,13 +18,13 @@ describe('signOutStateFromThrow', () => {
     ['a string', ACTION_THROTTLED_TEXT],
     ['undefined', undefined],
   ])('is failed for %s', (_label, thrown) => {
-    expect(signOutStateFromThrow(thrown)).toEqual({ kind: 'failed' });
+    expect(actionThrownStateFrom(thrown)).toEqual({ kind: 'failed' });
   });
 });
 
 describe("Next's client turns a text/plain error body into the thrown message", () => {
   // Read as text, not imported, so no next/dist import enters the bundle or the lint gate. If this
-  // fails after a Next upgrade, re-check `signOutStateFromThrow`: a throttled sign-out may read `failed`.
+  // fails after a Next upgrade, re-check `actionThrownStateFrom`: a throttled form may read `failed`.
   it('still reads the body of a failed text/plain action response', () => {
     const reducer = readFileSync(
       new URL(
