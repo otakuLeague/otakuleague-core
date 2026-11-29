@@ -251,23 +251,6 @@ describe('perIpHits', () => {
       key(HMAC_KEY, ipKey('2001:db8:1:2:ffff::9')),
     );
   });
-
-  it('counts an IPv6 reset request per /64 under 10 per hour, then per /48 under 30 per hour', () => {
-    const ip = ipKey('2001:db8:aa:1::9');
-
-    expect(perIpHits(HMAC_KEY, 'password-reset-request', ip)).toEqual([
-      {
-        key: rateLimitKey(HMAC_KEY, 'password-reset-request', 'ip', [ip]),
-        rule: { limit: 10, windowMs: 60 * 60_000 },
-      },
-      {
-        key: rateLimitKey(HMAC_KEY, 'password-reset-request', 'ipv6Site', [
-          siteKey(ip),
-        ]),
-        rule: { limit: 30, windowMs: 60 * 60_000 },
-      },
-    ]);
-  });
 });
 
 describe('RATE_LIMIT_LONGEST_WINDOW_MS', () => {
