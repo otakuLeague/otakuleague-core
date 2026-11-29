@@ -71,6 +71,18 @@ class RecordingEmailSender extends EmailSender {
 const clock = new MovableClock();
 const mail = new RecordingEmailSender();
 
+/** A 64-char local part and labels of at most 63 chars: only the total length can refuse it. */
+const addressOfLength = (total: number): string => {
+  const domainLength = total - 65;
+  const labels = [
+    'b'.repeat(63),
+    'c'.repeat(63),
+    'd'.repeat(domainLength - 63 - 63 - 2 - 5),
+    'test',
+  ];
+  return `${'a'.repeat(64)}@${labels.join('.')}`;
+};
+
 describe('POST /auth/password-reset/request (ADR 0021 Decision 1)', () => {
   let app: INestApplication<App>;
   let prisma: PrismaService;
@@ -208,7 +220,7 @@ describe('POST /auth/password-reset/request (ADR 0021 Decision 1)', () => {
     await app.close();
   });
 
-  it('mails a confirmed account one reset token: SHA-256 stored, 1 h exactly, no username, nothing logged', async () => {
+  it('mails a confirmed account one reset token: SHA-256 stored, 1 h exactly, no username, no warning or error', async () => {
     const userId = await seedAccount(1);
     const before = await prisma.user.findUniqueOrThrow({
       where: { id: userId },
@@ -299,7 +311,7 @@ describe('POST /auth/password-reset/request (ADR 0021 Decision 1)', () => {
     expect(answer(closed)).toEqual(answer(open));
   });
 
-  it('refuses the 11th request from one IP in an hour with no token written (brute force); another IP, then the next hour, get 202', async () => {
+  it('refuses the 11th request from one IP in an hour with no token written; another IP, then the next hour, get 202', async () => {
     await seedAccount(1);
     for (let n = 0; n < 10; n += 1) {
       await resetRequest({ email: MEMBER1 }).expect(202, {});
@@ -347,14 +359,19 @@ describe('POST /auth/password-reset/request (ADR 0021 Decision 1)', () => {
     await resetRequest({ email: MEMBER1 }, from(OTHER_IP)).expect(202, {});
   });
 
+  it('accepts an otherwise valid email of 254 characters', async () => {
+    await seedAccount(1);
+    const email = addressOfLength(254);
+    expect(email).toHaveLength(254);
+
+    await resetRequest({ email }, from(OTHER_IP)).expect(202, {});
+  });
+
   it.each<[string, Record<string, unknown>]>([
     ['a missing email', {}],
     ['a null email', { email: null }],
     ['a malformed email', { email: 'not-an-email' }],
-    [
-      'an email of 255 characters',
-      { email: `${'a'.repeat(242)}@example.test` },
-    ],
+    ['an email of 255 characters', { email: addressOfLength(255) }],
     [
       'a userId field (the account never comes from the body)',
       { email: MEMBER1, userId: id(2) },
@@ -426,7 +443,7 @@ describe('POST /auth/password-reset/request (ADR 0021 Decision 1)', () => {
     ).toBe(0);
   });
 
-  it("replaces a used token with a live one, and never touches the verification token or another member's token (replay, wrong user)", async () => {
+  it("replaces a used token with a live one, and never touches the verification token or another member's token", async () => {
     const userId = await seedAccount(1);
     const otherId = await seedAccount(2);
     await seedToken('fake-used-reset-token', userId, {
