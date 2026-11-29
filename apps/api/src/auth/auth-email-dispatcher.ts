@@ -17,9 +17,9 @@ export function sendFailureWarning(
 }
 
 /**
- * The one exit for auth mail (ADR 0021 Decision 6): the only holder of `EmailSender`, so the email
- * budget (OTA-225) has one place to count. Mail leaves after the answer, never awaited; a failed
- * send is one warning with the kind and the user id only. No retry, no outbox.
+ * The one place auth mail is sent (ADR 0021 Decision 6), and the only holder of `EmailSender`.
+ * Mail leaves after the answer, never awaited; a failed send is one warning with the kind and the
+ * user id only. No retry, no outbox.
  */
 @Injectable()
 export class AuthEmailDispatcher implements OnModuleDestroy {

@@ -1,3 +1,5 @@
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { Logger } from '@nestjs/common';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -41,6 +43,24 @@ function setUp(): {
 } {
   const mailer = new ScriptedEmailSender();
   return { mailer, dispatcher: new AuthEmailDispatcher(mailer) };
+}
+
+/** One full turn of the event loop: every `setImmediate` queued before it has run. */
+const nextTurn = (): Promise<void> =>
+  new Promise((resolve) => {
+    setImmediate(resolve);
+  });
+
+/** A constructor parameter, an `@Inject` or a factory `inject` list naming `EmailSender`. */
+function takesEmailSender(source: string): boolean {
+  const parameterLists = [
+    ...source.matchAll(/constructor\s*\(([\s\S]*?)\)\s*\{/g),
+  ].map((match) => match[1] ?? '');
+  return (
+    parameterLists.some((list) => /\bEmailSender\b/.test(list)) ||
+    /@Inject\(\s*EmailSender\b/.test(source) ||
+    /inject:\s*\[[^\]]*\bEmailSender\b/.test(source)
+  );
 }
 
 const silencedWarn = () =>
@@ -101,7 +121,7 @@ describe('AuthEmailDispatcher', () => {
       const line = JSON.stringify(warn.mock.calls);
       expect(line).toContain('password_reset');
       expect(line).toContain('user-1');
-      expect(line).not.toContain('frieren');
+      expect(line.toLowerCase()).not.toContain('frieren');
       expect(line).not.toContain('fake-reset-token');
     },
   );
@@ -109,13 +129,24 @@ describe('AuthEmailDispatcher', () => {
   it('survives a throwing logger without an unhandled rejection', async () => {
     const { mailer, dispatcher } = setUp();
     mailer.outcome = () => Promise.reject(new Error('fake failure'));
-    vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => {
+    const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => {
       throw new Error('fake logger failure');
     });
+    const unhandled = vi.fn();
+    process.once('unhandledRejection', unhandled);
 
-    dispatcher.dispatch(RESET, 'user-1');
+    try {
+      // No settle() before the checks: settle() would handle the rejection itself.
+      dispatcher.dispatch(RESET, 'user-1');
+      await nextTurn();
+      await nextTurn();
 
-    await expect(dispatcher.settle()).resolves.toBeUndefined();
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(unhandled).not.toHaveBeenCalled();
+      await dispatcher.settle();
+    } finally {
+      process.off('unhandledRejection', unhandled);
+    }
   });
 
   it('waits on shutdown for every send, one started while it waits included', async () => {
@@ -142,6 +173,32 @@ describe('AuthEmailDispatcher', () => {
 
     expect(destroyed).toBe(true);
     expect(mailer.sent).toEqual([RESET, NOTICE]);
+  });
+});
+
+describe('the one exit for auth mail (ADR 0021 Decision 6)', () => {
+  it('lets only AuthEmailDispatcher take EmailSender as a dependency in src/auth', () => {
+    const files = readdirSync(__dirname, {
+      recursive: true,
+      encoding: 'utf8',
+    }).filter((file) => file.endsWith('.ts') && !file.endsWith('.spec.ts'));
+
+    const holders = files.filter((file) =>
+      takesEmailSender(readFileSync(join(__dirname, file), 'utf8')),
+    );
+
+    expect(holders).toEqual(['auth-email-dispatcher.ts']);
+  });
+
+  it.each([
+    [
+      'a constructor parameter',
+      'constructor(\n  private readonly m: EmailSender,\n) {}',
+    ],
+    ['an @Inject', '@Inject(EmailSender) mailer'],
+    ['a factory inject list', 'inject: [Clock, EmailSender],'],
+  ])('sees %s (the scan is not vacuous)', (_, source) => {
+    expect(takesEmailSender(source)).toBe(true);
   });
 });
 
