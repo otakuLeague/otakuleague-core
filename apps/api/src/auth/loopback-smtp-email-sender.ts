@@ -7,8 +7,8 @@ import type { AuthEmail, EmailSender } from './email-sender';
 export const LOOPBACK_SMTP_HOST = '127.0.0.1';
 /** For the whole dialogue, from connect to QUIT. */
 export const SMTP_TIMEOUT_MS = 5_000;
-export const DEV_MAIL_FROM = 'OtakuLeague dev <no-reply@otakuleague.test>';
 const SENDER_ADDRESS = 'no-reply@otakuleague.test';
+export const DEV_MAIL_FROM = `OtakuLeague dev <${SENDER_ADDRESS}>`;
 const MAX_REPLY_LINE = 2_048;
 // One @, printable ASCII on both sides without space, <, > or @: nothing can end the SMTP command.
 const PLAIN_ADDRESS = /^[!-;=?A-~]{1,64}@[!-;=?A-~]{1,189}$/;

@@ -16,7 +16,7 @@ export type AuthEmail =
 
 /** Where auth mail leaves the API. A provider adapter (the email slice) is the only caller of its API. */
 export abstract class EmailSender {
-  /** False when nothing can deliver mail: sign-up then answers 503 before any write (ADR 0020 N5). */
+  /** False when nothing can deliver mail: sign-up then answers 403 SIGN_UP_CLOSED before any write (ADR 0020 N5). */
   abstract canSend(): boolean;
   abstract send(email: AuthEmail): Promise<void>;
 }
@@ -40,7 +40,7 @@ export class ConsoleEmailSender extends EmailSender {
   }
 }
 
-/** No provider: sign-up stays closed (503). Never called; refuses if it ever is. */
+/** No provider: sign-up stays closed (403 SIGN_UP_CLOSED). Never called; refuses if it ever is. */
 export class ClosedEmailSender extends EmailSender {
   canSend(): boolean {
     return false;
