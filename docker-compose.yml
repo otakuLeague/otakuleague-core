@@ -24,5 +24,19 @@ services:
       retries: 10
       start_period: 10s
 
+  mailpit:
+    # Local mail catcher (OTA-186): receives what the API sends with EMAIL_PROVIDER=smtp and delivers nothing.
+    image: axllent/mailpit:v1.29.2
+    ports:
+      # Loopback only: SMTP and the web UI are never reachable from the local network.
+      - '127.0.0.1:${MAILPIT_SMTP_PORT:-1025}:1025'
+      - '127.0.0.1:${MAILPIT_UI_PORT:-8025}:8025'
+    healthcheck:
+      test: ['CMD', '/mailpit', 'readyz']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 5s
+
 volumes:
   pgdata18:

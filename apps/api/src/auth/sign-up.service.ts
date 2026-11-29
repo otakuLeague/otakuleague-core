@@ -10,6 +10,7 @@ import {
   normaliseIdentifier,
 } from './credential-rules';
 import { type AuthEmail, EmailSender } from './email-sender';
+import { SmtpSendError } from './loopback-smtp-email-sender';
 import { PasswordHasher } from './password-hasher';
 import { isReservedUsername } from './reserved-usernames';
 import {
@@ -138,6 +139,20 @@ export function isUsernameKeyConflict(error: unknown): boolean {
  * The answer never says which email case it was. Mail leaves after the answer, never awaited; a
  * failed send is one warning with the user id only. Database errors propagate (503).
  */
+/**
+ * The kind and the user id only: never the address, the token or a provider's error, which can
+ * quote them. An `SmtpSendError` message is safe by construction (step and reply code only).
+ */
+export function sendFailureWarning(
+  kind: AuthEmail['kind'],
+  userId: string | null,
+  reason: unknown,
+): string {
+  const owner = userId === null ? 'a registered account' : `user ${userId}`;
+  const cause = reason instanceof SmtpSendError ? ` (${reason.message})` : '';
+  return `Sending the ${kind} email to ${owner} failed${cause}; not retried.`;
+}
+
 @Injectable()
 export class SignUpService implements OnModuleDestroy {
   private readonly logger = new Logger(SignUpService.name);
@@ -421,8 +436,8 @@ export class SignUpService implements OnModuleDestroy {
       setImmediate(resolve);
     })
       .then(() => this.mailer.send(email))
-      .catch(() => {
-        this.warnSendFailed(email, userId);
+      .catch((reason: unknown) => {
+        this.warnSendFailed(email, userId, reason);
       })
       .finally(() => {
         this.sending.delete(sending);
@@ -430,13 +445,13 @@ export class SignUpService implements OnModuleDestroy {
     this.sending.add(sending);
   }
 
-  /** The kind and the user id only: never the address, the token or the error, which can quote them. */
-  private warnSendFailed(email: AuthEmail, userId: string | null): void {
-    const owner = userId === null ? 'a registered account' : `user ${userId}`;
+  private warnSendFailed(
+    email: AuthEmail,
+    userId: string | null,
+    reason: unknown,
+  ): void {
     try {
-      this.logger.warn(
-        `Sending the ${email.kind} email to ${owner} failed; not retried.`,
-      );
+      this.logger.warn(sendFailureWarning(email.kind, userId, reason));
     } catch {
       // A failing logger must not become an unhandled rejection.
     }

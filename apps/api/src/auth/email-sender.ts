@@ -1,5 +1,7 @@
-import type { EnvironmentVariables } from '../config/environment';
+import type { Clock, Random } from '../common/clock-and-random.module';
+import { type EnvironmentVariables, isHttpUrl } from '../config/environment';
 import type { NormalisedIdentifier } from './credential-rules';
+import { LoopbackSmtpEmailSender } from './loopback-smtp-email-sender';
 
 /** A message the auth routes send; never stored (ADR 0020). `to` is the stored, normalised address. */
 export type AuthEmail =
@@ -14,7 +16,7 @@ export type AuthEmail =
 
 /** Where auth mail leaves the API. A provider adapter (the email slice) is the only caller of its API. */
 export abstract class EmailSender {
-  /** False when nothing can deliver mail: sign-up then answers 503 before any write (ADR 0020 N5). */
+  /** False when nothing can deliver mail: sign-up then answers 403 SIGN_UP_CLOSED before any write (ADR 0020 N5). */
   abstract canSend(): boolean;
   abstract send(email: AuthEmail): Promise<void>;
 }
@@ -38,7 +40,7 @@ export class ConsoleEmailSender extends EmailSender {
   }
 }
 
-/** No provider: sign-up stays closed (503). Never called; refuses if it ever is. */
+/** No provider: sign-up stays closed (403 SIGN_UP_CLOSED). Never called; refuses if it ever is. */
 export class ClosedEmailSender extends EmailSender {
   canSend(): boolean {
     return false;
@@ -49,13 +51,34 @@ export class ClosedEmailSender extends EmailSender {
   }
 }
 
+export interface EmailSenderSettings {
+  readonly nodeEnv: EnvironmentVariables['NODE_ENV'];
+  readonly provider: EnvironmentVariables['EMAIL_PROVIDER'];
+  readonly smtpPort: number;
+  readonly webPublicUrl: string | undefined;
+}
+
 /**
- * An allowlist, like debugRoutesEnabled: only development and test print mail. Production, and
- * any environment added later, get the closed sender, never the console one (ADR 0020 N5).
+ * An allowlist, like debugRoutesEnabled: Mailpit only for development with EMAIL_PROVIDER=smtp
+ * (OTA-186), the console for the rest of development and all of test. Production, and any
+ * environment added later, get the closed sender whatever the provider (ADR 0020 N5). smtp without
+ * an http(s) WEB_PUBLIC_URL (boot validation refuses it) stays closed too, never a silent console.
  */
 export function emailSenderFor(
-  nodeEnv: EnvironmentVariables['NODE_ENV'],
+  settings: EmailSenderSettings,
+  clock: Clock,
+  random: Random,
 ): EmailSender {
+  const { nodeEnv, provider, smtpPort, webPublicUrl } = settings;
+  if (nodeEnv === 'development' && provider === 'smtp') {
+    return typeof webPublicUrl === 'string' && isHttpUrl(webPublicUrl)
+      ? new LoopbackSmtpEmailSender(
+          { port: smtpPort, webPublicUrl },
+          clock,
+          random,
+        )
+      : new ClosedEmailSender();
+  }
   return nodeEnv === 'development' || nodeEnv === 'test'
     ? new ConsoleEmailSender()
     : new ClosedEmailSender();

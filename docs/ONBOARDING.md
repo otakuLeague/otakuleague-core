@@ -18,7 +18,7 @@ pnpm dev
 - Web: http://localhost:3000. API: http://localhost:3001. Swagger UI: http://localhost:3001/docs (OpenAPI JSON at `/docs-json`).
 - Full steps and common problems: the "Run it locally" and "Common problems" sections of the [README](../README.md). [SETUP.md](SETUP.md) is not local setup: it is the manual for the Claude daily loop and the autopilot.
 - Start from scratch with `pnpm clean`, then `pnpm install`. Never use `git clean -x` or `-X`: `.env` is gitignored, so they delete it.
-- Seed users and Mailpit (local mail) do not exist yet: coming with OTA-186.
+- Mailpit (local mail, http://127.0.0.1:8025) starts with `pnpm db:up`; set `EMAIL_PROVIDER=smtp` in `.env` to send sign-up mail there. Seed users are still coming (OTA-186 slice 2).
 
 ## 2. Path of a change
 
