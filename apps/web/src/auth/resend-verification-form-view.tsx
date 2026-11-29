@@ -1,4 +1,5 @@
 import type { FormEvent } from 'react';
+import type { AlertCopy } from './confirm-email-form-view';
 import type { ResendVerificationFormState } from './resend-verification-state';
 import { retryWaitCopy } from './sign-in-form-view';
 
@@ -14,12 +15,6 @@ type ResendFailureState = Exclude<
   ResendVerificationFormState,
   { readonly kind: 'idle' | 'sent' }
 >;
-
-type AlertCopy = {
-  readonly title: string;
-  readonly detail: string;
-  readonly tone: 'bad' | 'wait' | 'info';
-};
 
 // One copy for every 202, whatever the address (N41).
 const SENT_TITLE = 'Request received.';

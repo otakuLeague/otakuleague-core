@@ -5,6 +5,7 @@ import {
   screen,
   waitFor,
 } from '@testing-library/react';
+import { Activity } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ACTION_THROTTLED_TEXT } from './action-throttle-text';
 import type { resendVerificationAction } from './resend-verification-action';
@@ -176,6 +177,25 @@ describe('ResendVerificationForm', () => {
       expect(mocks.resendVerificationAction).toHaveBeenCalledTimes(2),
     );
     await waitFor(() => expect(statusText()).toBe(SENT));
+  });
+
+  it('shows idle again, not the last answer, when the route is hidden in an Activity and shown again', async () => {
+    mocks.resendVerificationAction.mockResolvedValue({ kind: 'sent' });
+    const inActivity = (mode: 'visible' | 'hidden') => (
+      <Activity mode={mode}>
+        <ResendVerificationForm />
+      </Activity>
+    );
+    const { rerender } = render(inActivity('visible'));
+    submit();
+    await waitFor(() => expect(statusText()).toBe(SENT));
+
+    rerender(inActivity('hidden'));
+    rerender(inActivity('visible'));
+
+    await waitFor(() => expect(statusText()).toBe(''));
+    expect(button().textContent).toBe('Resend email');
+    expect(mocks.resendVerificationAction).toHaveBeenCalledTimes(1);
   });
 
   it('cancels a second press while the first is pending: one call', async () => {

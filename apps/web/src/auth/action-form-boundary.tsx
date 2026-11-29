@@ -21,11 +21,13 @@ type ActionFormBoundaryState = {
 
 /**
  * The error boundary around a form whose Server Action can throw (ADR 0015 Addendum 1f-iv-c2). Next's
- * signals (a redirect) pass on through `unstable_rethrow`. Any other throw mounts the form again in
- * `actionThrownStateFrom(error)`: `throttled` for the proxy's 429 (OTA-207), else `failed`, so the
- * page keeps its form instead of an error page. React never reuses the children of a boundary that
- * caught, so the form's `useActionState` starts again from that state. Nothing is reported from the
- * browser: a visitor can cause it, and a throw in the action is reported by the server.
+ * signals (a redirect) pass on through `unstable_rethrow`. Every other throw mounts the form again in
+ * `actionThrownStateFrom(error)`, the one check of the throttle text: `throttled` only for the
+ * proxy's exact 429 body (OTA-207), `failed` for anything else, so the page keeps its form instead of
+ * an error page. React never reuses the children of a boundary that caught, so the form's
+ * `useActionState` starts again from that state. Nothing is reported from the browser: a visitor can
+ * cause it, and a throw in the action is reported by the server. Keep the wrapped form pure (state
+ * from `useActionState` only, no effect that reports or writes): it is remounted after every throw.
  */
 export class ActionFormBoundary extends Component<
   ActionFormBoundaryProps,

@@ -3,10 +3,13 @@ import type {
   ApiErrorCode,
   EmailVerificationResendResponse,
 } from '@otakuleague/shared-types';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, expectTypeOf, it } from 'vitest';
 import type { ApiFailure } from '../api/client';
 import type { CredentialCallResult } from './credential-call';
-import { resendVerificationStateFrom } from './resend-verification-state';
+import {
+  resendVerificationStateFrom,
+  type ResendVerificationFormState,
+} from './resend-verification-state';
 
 type ResendCall = CredentialCallResult<EmailVerificationResendResponse>;
 const failedWith = (failure: ApiFailure): ResendCall => ({
@@ -76,5 +79,38 @@ describe('resendVerificationStateFrom', () => {
     expect(resendVerificationStateFrom(callResult)).toEqual({
       kind: 'unavailable',
     });
+  });
+});
+
+// Every key of every variant, and every type `retryAfterSeconds` takes.
+type KeysOf<State> = State extends unknown ? keyof State : never;
+type RetryAfterOf<State> = State extends { readonly retryAfterSeconds: infer V }
+  ? V
+  : never;
+
+// N41: `useActionState` serialises the form state into the page (the no-JS answer, the RSC
+// payload), so no variant may ever hold an address or any other string.
+describe('ResendVerificationFormState', () => {
+  it('holds only a kind and a numeric or null retryAfterSeconds (checked by typecheck)', () => {
+    expectTypeOf<KeysOf<ResendVerificationFormState>>().toEqualTypeOf<
+      'kind' | 'retryAfterSeconds'
+    >();
+    expectTypeOf<RetryAfterOf<ResendVerificationFormState>>().toEqualTypeOf<
+      number | null
+    >();
+  });
+
+  it('keeps nothing of a 202 body, even one naming an address', () => {
+    // The guard accepts any object and ignores its keys, so a body can carry more than its type says.
+    const data = {
+      email: 'a@b.c',
+    } as unknown as EmailVerificationResendResponse;
+
+    expect(
+      resendVerificationStateFrom({
+        kind: 'called',
+        result: { ok: true, data },
+      }),
+    ).toStrictEqual({ kind: 'sent' });
   });
 });

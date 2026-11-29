@@ -1,6 +1,6 @@
 'use client';
 
-import { useActionState } from 'react';
+import { useActionState, useLayoutEffect, useState } from 'react';
 import {
   ActionFormBoundary,
   type ActionFormInitialState,
@@ -34,10 +34,15 @@ function ResendVerificationFormBody({
  * "Resend email" (ADR 0015 Addendum 1f-vii decision 7): the form's state is only the action's last
  * answer, never an address. Inside an `ActionFormBoundary`, so the proxy throttle's 429 shows
  * `throttled` and any other throw `failed`, with the button again, instead of the route's error page.
+ * `cacheComponents` keeps a left route in a hidden `<Activity>` with its state: a layout cleanup
+ * (hide, back/forward included) bumps the boundary's key, so coming back shows `idle`, never an old
+ * answer.
  */
 export function ResendVerificationForm() {
+  const [visit, setVisit] = useState(0);
+  useLayoutEffect(() => () => setVisit((count) => count + 1), []);
   return (
-    <ActionFormBoundary>
+    <ActionFormBoundary key={visit}>
       {(initialState) => (
         <ResendVerificationFormBody initialState={initialState} />
       )}

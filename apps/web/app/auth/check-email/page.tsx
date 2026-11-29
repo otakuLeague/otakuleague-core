@@ -13,8 +13,8 @@ export const metadata: Metadata = { title: 'Check your email' };
  * "Check your email" (OTA-139 1f-v2a). Static shell with no API call and no cookie write: only
  * `CheckEmailAddress` reads the flash cookie, and its fallback is the whole screen without an
  * address, so the prerendered HTML never holds one. "Resend email" (1f-vii-b) sits in the shell,
- * outside the hole: always rendered, with JavaScript or without, and it posts no field (the action
- * reads the flash itself; a cold visitor gets `no_address`).
+ * outside the hole: always rendered, with JavaScript or without, and with no field of its own (the
+ * action reads the flash itself; a cold visitor gets `no_address`).
  */
 export default function CheckEmailPage() {
   return (
