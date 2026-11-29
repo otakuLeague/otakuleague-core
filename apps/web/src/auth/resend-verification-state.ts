@@ -1,4 +1,5 @@
 import type { EmailVerificationResendResponse } from '@otakuleague/shared-types';
+import type { ActionThrownState } from './action-thrown-state';
 import type { CredentialCallResult } from './credential-call';
 
 /**
@@ -16,6 +17,14 @@ export type ResendVerificationState =
     }
   | { readonly kind: 'unavailable' }
   | { readonly kind: 'off_on_preview' };
+
+/**
+ * What the "Resend email" form shows (vii-b): the action's answer, or what its `ActionFormBoundary`
+ * sets after a throw (`throttled` for the proxy's 429, OTA-207; else `failed`), which the action
+ * never returns.
+ */
+export type ResendVerificationFormState =
+  ResendVerificationState | ActionThrownState;
 
 /**
  * By error code only (a 2xx is `sent`). No `busy`: the route hashes nothing, so an `AUTH_BUSY` is off

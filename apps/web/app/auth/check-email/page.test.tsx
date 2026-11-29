@@ -7,6 +7,9 @@ const readFlashEmail = vi.hoisted(() =>
   vi.fn<() => Promise<string | undefined>>(),
 );
 vi.mock('../../../src/auth/flash-email', () => ({ readFlashEmail }));
+vi.mock('../../../src/auth/resend-verification-action', () => ({
+  resendVerificationAction: vi.fn(),
+}));
 // jsdom cannot render an async Server Component: inside the page the hole never resolves, so the
 // page renders exactly what the static shell holds. The real one is awaited below.
 const { NEVER, addressStub } = vi.hoisted(() => {
@@ -27,33 +30,65 @@ const ADDRESS =
   'kaito.tanaka.the.longest.address@university-of-kyoto.example.ac.jp';
 const NO_ADDRESS =
   'Open the confirmation link we sent to the address you signed up with. It works for 24 hours.';
+const HINT =
+  'Not there after a few minutes? Check spam and promotions, then resend.';
 
 afterEach(() => {
   cleanup();
   readFlashEmail.mockReset();
+  addressStub.mockImplementation(() => use(NEVER));
 });
 
+// The page's direct children, by what they are: the hole's lede, the form and the hint.
+const order = (page: HTMLElement) =>
+  [...(page.querySelector('main')?.children ?? [])].map((child) =>
+    child.tagName === 'FORM' ? 'form' : (child.textContent ?? ''),
+  );
+
 describe('Check email page', () => {
-  it('prerenders the whole screen without an address, a form or a field', () => {
+  it('prerenders the whole screen without an address and Resend without a field', () => {
     const page = render(<CheckEmailPage />).container;
 
     const heading = screen.getByRole('heading', { level: 1 });
     expect(heading.textContent).toBe('Check your email');
     expect(heading.tabIndex).toBe(-1);
     expect(screen.getByText(NO_ADDRESS)).toBeTruthy();
-    expect(
-      screen.getByText(
-        'Not there after a few minutes? Check spam and promotions.',
-      ),
-    ).toBeTruthy();
+    expect(screen.getByText(HINT)).toBeTruthy();
     expect(
       screen
         .getByRole('link', { name: 'Back to sign in' })
         .getAttribute('href'),
     ).toBe('/auth');
-    expect(page.querySelector('strong, form, input, button')).toBeNull();
+    expect(
+      screen.getAllByRole('button').map((button) => button.textContent),
+    ).toEqual(['Resend email']);
+    expect(page.querySelectorAll('form')).toHaveLength(1);
+    expect(page.querySelector('strong, input, select, textarea')).toBeNull();
     expect(page.innerHTML).not.toContain('@');
     expect(addressStub).toHaveBeenCalledOnce();
+  });
+
+  it('puts Resend in the shell between the lede and the hint while the hole waits', () => {
+    const waiting = render(<CheckEmailPage />).container;
+
+    expect(order(waiting).slice(2, 5)).toEqual([NO_ADDRESS, 'form', HINT]);
+  });
+
+  it('keeps that one Resend outside the hole once it shows an address', async () => {
+    addressStub.mockImplementation(() => <CheckEmailLede email="a@b.c" />);
+    let answered = document.body;
+    await act(() => {
+      answered = render(<CheckEmailPage />).container;
+      return Promise.resolve();
+    });
+
+    expect(order(answered).slice(2, 5)).toEqual([
+      'We sent a confirmation link to a@b.c. Open it to finish signing up. It works for 24 hours.',
+      'form',
+      HINT,
+    ]);
+    expect(answered.querySelector('form')?.textContent).not.toContain('@');
+    expect(screen.getAllByRole('button')).toHaveLength(1);
   });
 
   it('focuses its h1 on arrival', async () => {
