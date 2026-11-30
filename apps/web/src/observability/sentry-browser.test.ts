@@ -81,9 +81,7 @@ function recordEnvelopes(): readonly SentEnvelope[] {
 }
 
 function eventEnvelopes(envelopes: readonly SentEnvelope[]): SentEnvelope[] {
-  return envelopes.filter((request) =>
-    request.body.includes('"type":"event"'),
-  );
+  return envelopes.filter((request) => request.body.includes('"type":"event"'));
 }
 
 afterEach(async () => {
@@ -152,9 +150,7 @@ describe('browser Sentry options', () => {
 
     expect(rawEvents.join('\n')).toContain(token);
     expect(rawBreadcrumbs.join('\n')).toContain(token);
-    expect(sent.map((request) => request.body).join('\n')).not.toContain(
-      token,
-    );
+    expect(sent.map((request) => request.body).join('\n')).not.toContain(token);
     const events = eventEnvelopes(sent).map(
       (request) =>
         JSON.parse(request.body.split('\n')[2] ?? '{}') as {
@@ -210,6 +206,21 @@ describe('browser Sentry options', () => {
     expect(
       instrumentation.indexOf('captureResetLinkFragment(window);'),
     ).toBeLessThan(instrumentation.indexOf('if (SENTRY_DSN'));
+  });
+
+  // ADR 0021 Addendum 1i (I6, Q5): these three evaluate before the gate; a fourth is a review.
+  it('imports exactly the gate, the SDK and ./sentry in instrumentation-client.ts', () => {
+    const instrumentation = instrumentationSource();
+    const specifiers = [
+      ...instrumentation.matchAll(/^import [\s\S]*? from '([^']+)';$/gm),
+    ].map((match) => match[1]);
+    expect(specifiers).toEqual([
+      './src/auth/reset-link-fragment',
+      '@sentry/nextjs',
+      './src/observability/sentry',
+    ]);
+    expect(instrumentation.match(/^(import|export)\b/gm)).toHaveLength(3);
+    expect(instrumentation).not.toMatch(/\b(import|require)\s*\(/);
   });
 
   it('never sees the reset token once the gate ran before Sentry.init', async () => {
