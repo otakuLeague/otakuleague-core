@@ -106,6 +106,8 @@ const mail = new RecordingEmailSender();
 describe('POST /me/password (ADR 0015 Addendum Settings)', () => {
   let app: INestApplication<App>;
   let prisma: PrismaService;
+  /** CURRENT's hash, made once: seeding never runs a hash, so tests count only their own. */
+  let currentHash: string;
 
   const web = (token: string | null, ip = IP): Record<string, string> => ({
     'X-Internal-Api-Key': FAKE_KEY,
@@ -131,7 +133,7 @@ describe('POST /me/password (ADR 0015 Addendum Settings)', () => {
         email: `member${n}@example.test`,
         username: `Member${n}`,
         usernameKey: `member${n}`,
-        passwordHash: await app.get(PasswordHasher).hash(CURRENT),
+        passwordHash: currentHash,
         emailVerifiedAt: at(-DAY),
         sessionEpoch: 3,
         createdAt: at(-2 * DAY),
@@ -192,6 +194,7 @@ describe('POST /me/password (ADR 0015 Addendum Settings)', () => {
       ],
     });
     prisma = app.get(PrismaService);
+    currentHash = await app.get(PasswordHasher).hash(CURRENT);
   });
 
   beforeEach(async () => {
@@ -214,7 +217,6 @@ describe('POST /me/password (ADR 0015 Addendum Settings)', () => {
     const userId = await seedMember(1);
     await seedMember(2, 1);
     const before = await snapshot(userId);
-    argon2.reset();
     const logged = (['log', 'warn', 'error', 'debug'] as const).map((level) =>
       vi.spyOn(Logger.prototype, level).mockImplementation(() => undefined),
     );
@@ -252,7 +254,6 @@ describe('POST /me/password (ADR 0015 Addendum Settings)', () => {
   it('answers a wrong current password 400 WRONG_PASSWORD with nothing written; the 6th attempt, from any IP and even right, is 429 with no hash', async () => {
     const userId = await seedMember(1);
     const before = await snapshot(userId);
-    argon2.reset();
 
     for (let n = 0; n < 5; n += 1) {
       await change(web(tokenOf(1)), {
@@ -289,7 +290,6 @@ describe('POST /me/password (ADR 0015 Addendum Settings)', () => {
     async (_, fields) => {
       const userId = await seedMember(1);
       const before = await snapshot(userId);
-      argon2.reset();
 
       const response = await change(web(tokenOf(1)), {
         currentPassword: CURRENT,
@@ -329,7 +329,6 @@ describe('POST /me/password (ADR 0015 Addendum Settings)', () => {
   ])('answers %s 401 before any counter or hash', async (_, alter, token) => {
     const userId = await seedMember(1);
     await alter(userId);
-    argon2.reset();
 
     await change(web(token), {
       currentPassword: CURRENT,
@@ -353,7 +352,6 @@ describe('POST /me/password (ADR 0015 Addendum Settings)', () => {
     'answers %s with %i, before any counter or hash',
     async (_, headers, status, code) => {
       await seedMember(1);
-      argon2.reset();
 
       const response = await change(
         { ...headers, Authorization: `Bearer ${tokenOf(1)}` },
@@ -367,15 +365,17 @@ describe('POST /me/password (ADR 0015 Addendum Settings)', () => {
   );
 
   it.each(['sign out everywhere', 'a password reset'] as const)(
-    'answers 401 when %s commits during the hash: its hash and epoch stand, no new session, no mail',
+    'answers 401 when %s commits while the passwords are hashed: its hash and epoch stand, no new session, no mail',
     async (racer) => {
       const userId = await seedMember(1);
+      const hashed = vi.spyOn(app.get(PasswordHasher), 'hash');
       const release = argon2.hold();
       const racing = change(web(tokenOf(1)), {
         currentPassword: CURRENT,
         newPassword: NEW,
       }).then((response) => response);
-      await waitFor(() => argon2.derives >= 1);
+      // The current password's verify is held: the pre-check already read epoch 3 and passed.
+      await waitFor(() => argon2.derives === 1);
       if (racer === 'sign out everywhere') {
         await request(app.getHttpServer())
           .post('/auth/sign-out-everywhere')
@@ -392,12 +392,19 @@ describe('POST /me/password (ADR 0015 Addendum Settings)', () => {
         });
       }
       const raced = await snapshot(userId);
+      expect(hashed).not.toHaveBeenCalled();
+      const transaction = vi.spyOn(prisma, '$transaction');
       release();
 
       await expect(racing).resolves.toMatchObject({
         status: 401,
         body: UNAUTHORIZED,
       });
+      // The new password was hashed (release zeroed the count) and the transaction ran: the 401
+      // is its session_epoch clause, not the guard or the pre-check.
+      expect(hashed).toHaveBeenCalledOnce();
+      expect(argon2.derives).toBe(1);
+      expect(transaction).toHaveBeenCalledOnce();
       expect(await snapshot(userId)).toEqual(raced);
       expect(raced.sessions).toEqual([]);
       expect(await changedMails()).toEqual([]);
@@ -407,6 +414,7 @@ describe('POST /me/password (ADR 0015 Addendum Settings)', () => {
   it('lets one of two parallel changes win: one 200, one 401, epoch + 1, one session, the winner hash stored', async () => {
     const userId = await seedMember(1);
     const passwords = ['fake racing password 1', 'fake racing password 2'];
+    const hashed = vi.spyOn(app.get(PasswordHasher), 'hash');
     const release = argon2.hold();
 
     const racing = passwords.map((newPassword, s) =>
@@ -416,10 +424,16 @@ describe('POST /me/password (ADR 0015 Addendum Settings)', () => {
       }).then((response) => response),
     );
     // Both verifies hold a slot: both read epoch 3 before either transaction.
-    await waitFor(() => argon2.derives >= 2);
+    await waitFor(() => argon2.derives === 2);
+    expect(hashed).not.toHaveBeenCalled();
+    const transaction = vi.spyOn(prisma, '$transaction');
     release();
     const statuses = (await Promise.all(racing)).map((r) => r.status);
 
+    // Both hashed and both reached the transaction: its epoch clause decided the race.
+    expect(hashed).toHaveBeenCalledTimes(2);
+    expect(argon2.derives).toBe(2);
+    expect(transaction).toHaveBeenCalledTimes(2);
     expect([...statuses].sort((a, b) => a - b)).toEqual([200, 401]);
     const { user, sessions } = await snapshot(userId);
     expect(user.sessionEpoch).toBe(4);
@@ -431,7 +445,7 @@ describe('POST /me/password (ADR 0015 Addendum Settings)', () => {
     expect(await changedMails()).toHaveLength(1);
   });
 
-  it('answers 429 AUTH_BUSY with Retry-After 1 past 2 running and 8 waiting hashes: that account untouched, its session still works', async () => {
+  it('answers 429 AUTH_BUSY with Retry-After 1 to the 11th current-password check past 2 running and 8 waiting: that account untouched, its session still works', async () => {
     const members = Array.from({ length: 11 }, (_, n) => n + 1);
     const ids = await Promise.all(members.map((n) => seedMember(n, 1)));
     const before = await Promise.all(ids.map((userId) => snapshot(userId)));

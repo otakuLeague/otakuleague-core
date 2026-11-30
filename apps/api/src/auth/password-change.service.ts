@@ -111,8 +111,8 @@ export class PasswordChangeService {
    * hash, only while `session_epoch` is still the asking session's (after a lock wait READ
    * COMMITTED re-checks it on the new row, so a reset, a sign out everywhere or a parallel change
    * that committed first leaves no row); (2) `revokeAll` (epoch + 1, every session deleted, the
-   * asking one included); (3) the one new session at that raised epoch. (1) returning no row
-   * throws, so nothing is written. Returns the stored address and the session once committed, or
+   * asking one included), which returns the raised epoch; (3) the one new session at that epoch.
+   * (1) returning no row throws, so nothing is written. Returns the stored address and the session once committed, or
    * null when rolled back.
    */
   private async replacePassword(
@@ -131,13 +131,14 @@ export class PasswordChangeService {
               AND email_verified_at IS NOT NULL
             RETURNING email`;
           if (account === undefined) throw new SessionEndedRollback();
-          await this.sessions.revokeAll(attempt.userId, tx);
-          // The row lock from (1) is held, so revokeAll raised exactly this epoch by one.
+          const sessionEpoch = await this.sessions.revokeAll(
+            attempt.userId,
+            tx,
+          );
+          // (1) holds the row lock on this primary key, so the row is there: never null here.
+          if (sessionEpoch === null) throw new SessionEndedRollback();
           const session = await this.sessions.create(
-            {
-              userId: attempt.userId,
-              sessionEpoch: attempt.sessionEpoch + 1,
-            },
+            { userId: attempt.userId, sessionEpoch },
             tx,
           );
           // Stored as normaliseIdentifier output by sign-up: this only types the address.

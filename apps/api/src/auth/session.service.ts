@@ -106,10 +106,14 @@ export class SessionService {
   /**
    * Ends every session of a user inside the caller's transaction (OTA-140's password reset), so
    * `session_epoch` keeps one writer. READ COMMITTED only: a stricter level turns a concurrent
-   * raise into a serialization failure instead of waiting on the row lock.
+   * raise into a serialization failure instead of waiting on the row lock. Returns the raised
+   * epoch (a password change issues its new session at it), or null when no such user exists.
    */
-  async revokeAll(userId: string, tx: Prisma.TransactionClient): Promise<void> {
-    await this.raiseEpochAndDeleteSessions(tx, userId, Prisma.empty);
+  revokeAll(
+    userId: string,
+    tx: Prisma.TransactionClient,
+  ): Promise<number | null> {
+    return this.raiseEpochAndDeleteSessions(tx, userId, Prisma.empty);
   }
 
   /**
@@ -117,23 +121,27 @@ export class SessionService {
    * user's sessions. The DELETE only sees a user the UPDATE returned, so the user row is locked
    * first, then the sessions (the cleanup's order), and nothing is deleted when the UPDATE matched
    * no row. A sign-in racing it either read the old epoch (its session is refused throughout and
-   * its row goes at its expiry) or the new one (valid). Database errors propagate (503). Logs
-   * nothing.
+   * its row goes at its expiry) or the new one (valid). Postgres runs a data-modifying CTE to
+   * completion whether or not the final SELECT reads it. Returns the raised epoch, or null when
+   * the UPDATE matched no row. Database errors propagate (503). Logs nothing.
    */
   private async raiseEpochAndDeleteSessions(
     db: Prisma.TransactionClient,
     userId: string,
     epochCondition: Prisma.Sql,
-  ): Promise<void> {
+  ): Promise<number | null> {
     const now = this.clock.now().toISOString();
-    await db.$executeRaw`
+    const [raised] = await db.$queryRaw<{ sessionEpoch: number }[]>`
       WITH raised AS (
         UPDATE app_user SET session_epoch = session_epoch + 1,
           updated_at = ${now}::timestamptz
         WHERE id = ${userId}::uuid ${epochCondition}
-        RETURNING id
+        RETURNING id, session_epoch
+      ), ended AS (
+        DELETE FROM auth_session WHERE user_id IN (SELECT id FROM raised)
       )
-      DELETE FROM auth_session WHERE user_id IN (SELECT id FROM raised)`;
+      SELECT session_epoch AS "sessionEpoch" FROM raised`;
+    return raised?.sessionEpoch ?? null;
   }
 
   /**
