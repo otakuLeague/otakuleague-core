@@ -1,7 +1,7 @@
 import type { ActionThrownState } from './action-thrown-state';
 import type { CredentialCallResult } from './credential-call';
 import type { ResetLinkFragment } from './reset-link-fragment';
-import type { ResetTokenFingerprint } from './reset-token-fingerprint';
+import type { ResetTokenFingerprint } from './reset-token-fingerprint-format';
 
 /**
  * What the reset link's open action answers (ADR 0021 Addenda 1i, I2 and I3, 1j, J5 and K1, and

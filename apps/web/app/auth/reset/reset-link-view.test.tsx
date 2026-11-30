@@ -2,7 +2,7 @@ import { act, cleanup, render, screen } from '@testing-library/react';
 import { renderToString } from 'react-dom/server';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { ResetLinkState } from '../../../src/auth/reset-link-state';
-import type { ResetTokenFingerprint } from '../../../src/auth/reset-token-fingerprint';
+import type { ResetTokenFingerprint } from '../../../src/auth/reset-token-fingerprint-format';
 import { ResetLinkView } from './reset-link-view';
 
 afterEach(cleanup);

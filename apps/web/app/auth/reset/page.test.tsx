@@ -12,7 +12,7 @@ import {
   takeResetLinkFragment,
 } from '../../../src/auth/reset-link-fragment';
 import type { OpenResetLinkState } from '../../../src/auth/reset-link-state';
-import type { ResetTokenFingerprint } from '../../../src/auth/reset-token-fingerprint';
+import type { ResetTokenFingerprint } from '../../../src/auth/reset-token-fingerprint-format';
 import ResetPage, { metadata } from './page';
 
 const mocks = vi.hoisted(() => ({

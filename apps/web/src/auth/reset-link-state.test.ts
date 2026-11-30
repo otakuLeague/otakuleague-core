@@ -6,7 +6,7 @@ import { describe, expect, expectTypeOf, it } from 'vitest';
 import type { ApiFailure } from '../api/client';
 import type { CredentialCallResult } from './credential-call';
 import type { ResetLinkFragment } from './reset-link-fragment';
-import type { ResetTokenFingerprint } from './reset-token-fingerprint';
+import type { ResetTokenFingerprint } from './reset-token-fingerprint-format';
 import {
   openResetLinkStateFrom,
   resetLinkStateOf,
@@ -163,7 +163,7 @@ describe('openResetLinkStateFrom', () => {
       'type ./action-thrown-state',
       'type ./credential-call',
       'type ./reset-link-fragment',
-      'type ./reset-token-fingerprint',
+      'type ./reset-token-fingerprint-format',
     ]);
     expect(source).not.toMatch(/^\s*export\b[^;]*?\bfrom\s*['"]/m);
     expect(source).not.toMatch(/\bimport\s*\(/);
