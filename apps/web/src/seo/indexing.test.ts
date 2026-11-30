@@ -1,6 +1,9 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
-import { EMAIL_VERIFICATION_LINK } from '@otakuleague/shared-types';
+import {
+  EMAIL_VERIFICATION_LINK,
+  PASSWORD_RESET_LINK,
+} from '@otakuleague/shared-types';
 import { describe, expect, it } from 'vitest';
 import { EMAIL_LINK_LANDINGS } from '../auth/email-link';
 import { robotsHeaders, robotsMetadata } from './indexing';
@@ -25,7 +28,7 @@ describe('robotsHeaders', () => {
     ]);
   });
 
-  it('keeps only the AniList id redirect route, check-email and the email link out of the index when allowed', () => {
+  it('keeps only the AniList id redirect route, check-email, the email link and the reset link out of the index when allowed', () => {
     expect(robotsHeaders('allowed')).toEqual([
       {
         source: '/anime/anilist/:path*',
@@ -39,7 +42,19 @@ describe('robotsHeaders', () => {
         source: '/auth/verify/:path*',
         headers: [{ key: 'X-Robots-Tag', value: 'noindex, nofollow' }],
       },
+      {
+        source: '/auth/reset/:path*',
+        headers: [{ key: 'X-Robots-Tag', value: 'noindex, nofollow' }],
+      },
     ]);
+  });
+});
+
+describe('the reset link rule', () => {
+  it('is built from the mailed link path, so the page and the steps below it stay out', () => {
+    expect(robotsHeaders('allowed').map(({ source }) => source)).toContain(
+      `${PASSWORD_RESET_LINK.path}/:path*`,
+    );
   });
 });
 

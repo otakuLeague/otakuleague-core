@@ -13,6 +13,8 @@ type EmailLinkScreenProps = {
     readonly label: string;
     readonly look: 'primary' | 'back';
   };
+  /** Optional extra content between the sentence and the link (the reset page's `<noscript>`). */
+  readonly children?: React.ReactNode;
 };
 
 /** Stroke paths on a 24-unit grid, drawn in `currentColor`: a check, and a clock face with its hands. */
@@ -30,6 +32,7 @@ export function EmailLinkScreen({
   heading,
   sentence,
   link,
+  children,
 }: EmailLinkScreenProps) {
   return (
     <main className="au-page">
@@ -52,6 +55,7 @@ export function EmailLinkScreen({
       </div>
       <FocusHeading>{heading}</FocusHeading>
       <p className="au-sub">{sentence}</p>
+      {children}
       {link.look === 'primary' ? (
         <Link className="ol-btn ol-btn--primary au-btn" href={link.href}>
           {link.label}

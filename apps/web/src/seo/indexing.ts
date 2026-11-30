@@ -1,4 +1,7 @@
-import { EMAIL_VERIFICATION_LINK } from '@otakuleague/shared-types';
+import {
+  EMAIL_VERIFICATION_LINK,
+  PASSWORD_RESET_LINK,
+} from '@otakuleague/shared-types';
 
 export type SearchIndexing = 'blocked' | 'allowed';
 
@@ -42,6 +45,11 @@ export function robotsHeaders(indexing: SearchIndexing): RobotsHeaderRule[] {
         // The emailed link and its landings, the GET handler included (ADR 0015 1f-vi, decision 8).
         {
           source: `${EMAIL_VERIFICATION_LINK.path}/:path*`,
+          headers: [{ key: 'X-Robots-Tag', value: 'noindex, nofollow' }],
+        },
+        // The mailed reset link's page and the steps below it (ADR 0021 Addendum 1j, R5).
+        {
+          source: `${PASSWORD_RESET_LINK.path}/:path*`,
           headers: [{ key: 'X-Robots-Tag', value: 'noindex, nofollow' }],
         },
       ];

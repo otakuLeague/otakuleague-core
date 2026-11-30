@@ -231,7 +231,7 @@ sequenceDiagram
 
 ## Addendum (1j): the `/auth/reset` page, in two slices (2026-11-30)
 
-Planned, not built yet. Web only: no API change, no route handler, no dependency, no variable. 1j is split because the page, the check call and their tests pass 400 lines together (1i alone was about 520). Where 1h and 1i say "1j" for the `check` call and `clearedResetCookie`, read 1j-b.
+Built (1j-a, OTA-140 branch `feat/OTA-140-j-reset-page`): the page, its one mount, the late-hash rule (J4) and the gates, as planned; 1j-b (J5) planned. Web only: no API change, no route handler, no dependency, no variable. 1j is split because the page, the check call and their tests pass 400 lines together (1i alone was about 520). Where 1h and 1i say "1j" for the `check` call and `clearedResetCookie`, read 1j-b.
 
 **Requirements (1j-a).** A member should be able to: (1) open the mailed link and see what it was (opened, dead, absent, try later) on one page, with no reload; (2) know what to do when nothing happens (a POST that never answers, JavaScript off); (3) paste a mangled link into the open page and still have it taken out of the address bar.
 
