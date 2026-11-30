@@ -42,6 +42,9 @@ const RESET_LINK_FRAGMENT = 'src/auth/reset-link-fragment.ts';
 const USE_RESET_LINK = 'src/auth/use-reset-link.ts';
 const RESET_LINK = 'app/auth/reset/reset-link.tsx';
 const RESET_PAGE = 'app/auth/reset/page.tsx';
+const RESET_TOKEN_FINGERPRINT = 'src/auth/reset-token-fingerprint.ts';
+const RESET_TOKEN_FINGERPRINT_FORMAT =
+  'src/auth/reset-token-fingerprint-format.ts';
 
 const PINNED: Readonly<Record<string, readonly string[]>> = {
   signUpCookie: [DEFINITION, SIGN_UP_ACTION, VERIFY_EMAIL_LINK],
@@ -57,12 +60,18 @@ const PINNED: Readonly<Record<string, readonly string[]>> = {
 // The reset link's token has one road into the cookie (ADR 0021 Addendum 1i, Q4): the gate's
 // fragment, taken by one hook only, which alone calls the open action. The hook has one mount, and
 // that component one renderer, the page (Addendum 1j, R1): a second one would take the fragment first.
+// The fingerprint (Addendum 1k, L1) is made from a token only on the server, where the token is:
+// a form recomputing it from the reset cookie would rebind to another tab's link. Its maker needs
+// `node:crypto` (Next would bundle a polyfill into client code, not fail the build); the brand and
+// the parser live in a file that imports nothing.
 const PINNED_READERS: Readonly<Record<string, readonly string[]>> = {
   readFlashEmail: [FLASH_EMAIL, CHECK_EMAIL_LEDE, RESEND_ACTION],
   takeResetLinkFragment: [RESET_LINK_FRAGMENT, USE_RESET_LINK],
   openPasswordResetLinkAction: [OPEN_RESET_LINK_ACTION, USE_RESET_LINK],
   useResetLink: [USE_RESET_LINK, RESET_LINK],
   ResetLink: [RESET_PAGE, RESET_LINK],
+  resetTokenFingerprintOf: [RESET_TOKEN_FINGERPRINT, OPEN_RESET_LINK_ACTION],
+  resetTokenFingerprintFrom: [RESET_TOKEN_FINGERPRINT_FORMAT],
 };
 
 const filesNaming = (helper: string) =>
@@ -120,6 +129,15 @@ describe('auth cookie import gate', () => {
       expect(filesNaming(helper)).toEqual([...files].sort());
     },
   );
+
+  // Only the maker and the parser turn a string into the brand: a cast anywhere else skips both.
+  it('finds a cast to ResetTokenFingerprint only in its two definition files', () => {
+    expect(
+      SOURCES.filter(({ text }) => /\bas\s+ResetTokenFingerprint\b/.test(text))
+        .map(({ file }) => file)
+        .sort(),
+    ).toEqual([RESET_TOKEN_FINGERPRINT, RESET_TOKEN_FINGERPRINT_FORMAT].sort());
+  });
 
   it('pins 6 files in all, the definition included', () => {
     expect(new Set(Object.values(PINNED).flat()).size).toBe(6);

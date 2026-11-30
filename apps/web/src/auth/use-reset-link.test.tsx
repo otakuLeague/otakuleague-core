@@ -10,6 +10,7 @@ import {
   takeResetLinkFragment,
 } from './reset-link-fragment';
 import type { OpenResetLinkState, ResetLinkState } from './reset-link-state';
+import type { ResetTokenFingerprint } from './reset-token-fingerprint-format';
 import { useResetLink } from './use-reset-link';
 
 const mocks = vi.hoisted(() => ({
@@ -25,6 +26,10 @@ vi.mock('./reset-link-fragment', async (importOriginal) => {
 });
 
 const TOKEN = 'rT-9_Kq2Lm7Wv4Bn8Hr3Td6Yp1Fs0Zx5Cj2Gh7Uk4Ae';
+const READY: OpenResetLinkState = {
+  kind: 'ready',
+  fingerprint: 'b1b93932' as ResetTokenFingerprint,
+};
 const INITIAL_URL = window.location.href;
 const { path, tokenParam } = PASSWORD_RESET_LINK;
 const takes = vi.mocked(takeResetLinkFragment);
@@ -80,7 +85,7 @@ const expectTokenNowhere = () => {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  action.mockResolvedValue({ kind: 'ready' });
+  action.mockResolvedValue(READY);
 });
 
 afterEach(() => {
@@ -100,8 +105,8 @@ describe('useResetLink', () => {
     expect(takes).toHaveBeenCalledTimes(1);
     expect(action.mock.calls).toEqual([[TOKEN]]);
     expectTokenNowhere();
-    await settled(() => answer({ kind: 'ready' }));
-    expect(shown()).toEqual({ kind: 'ready' });
+    await settled(() => answer(READY));
+    expect(shown()).toEqual(READY);
     expect(action).toHaveBeenCalledTimes(1);
     expectTokenNowhere();
   });
@@ -124,16 +129,18 @@ describe('useResetLink', () => {
     expect(action).not.toHaveBeenCalled();
   });
 
-  it.each(['ready', 'dead', 'unavailable', 'off_on_preview'] as const)(
-    'shows the answer %s',
-    async (kind) => {
-      openLink(`#${tokenParam}=${TOKEN}`);
-      action.mockResolvedValue({ kind });
-      await settled(() => render(<Probe />));
+  it.each<OpenResetLinkState>([
+    READY,
+    { kind: 'dead' },
+    { kind: 'unavailable' },
+    { kind: 'off_on_preview' },
+  ])('shows the answer %o', async (state) => {
+    openLink(`#${tokenParam}=${TOKEN}`);
+    action.mockResolvedValue(state);
+    await settled(() => render(<Probe />));
 
-      expect(shown()).toEqual({ kind });
-    },
-  );
+    expect(shown()).toEqual(state);
+  });
 
   it.each([
     ['the proxy throttle', new Error(ACTION_THROTTLED_TEXT), 'throttled'],
@@ -164,7 +171,7 @@ describe('useResetLink', () => {
       rerender(inActivity('visible'));
     });
 
-    expect(shown()).toEqual({ kind: 'ready' });
+    expect(shown()).toEqual(READY);
     expect([takes.mock.calls.length, action.mock.calls.length]).toEqual([1, 1]);
     unmount();
     await settled(() => render(<Probe />));
@@ -177,10 +184,10 @@ describe('useResetLink', () => {
     const answer = pendingAnswer();
     const { rerender } = render(inActivity('visible'));
     rerender(inActivity('hidden'));
-    await settled(() => answer({ kind: 'ready' }));
+    await settled(() => answer(READY));
     await settled(() => rerender(inActivity('visible')));
 
-    expect(shown()).toEqual({ kind: 'ready' });
+    expect(shown()).toEqual(READY);
     expect([takes.mock.calls.length, action.mock.calls.length]).toEqual([1, 1]);
   });
 
@@ -189,7 +196,7 @@ describe('useResetLink', () => {
     openLink(`#${tokenParam}=${TOKEN}`);
     const answer = pendingAnswer();
     render(strict(<Probe />)).unmount();
-    await settled(() => answer({ kind: 'ready' }));
+    await settled(() => answer(READY));
 
     expect(action).toHaveBeenCalledTimes(1);
     expect(consoleCalls.flatMap((spy) => spy.mock.calls)).toEqual([]);

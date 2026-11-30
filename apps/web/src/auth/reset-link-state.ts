@@ -1,18 +1,23 @@
 import type { ActionThrownState } from './action-thrown-state';
 import type { CredentialCallResult } from './credential-call';
 import type { ResetLinkFragment } from './reset-link-fragment';
+import type { ResetTokenFingerprint } from './reset-token-fingerprint-format';
 
 /**
- * What the reset link's open action answers (ADR 0021 Addenda 1i, I2 and I3, and 1j, J5 and K1).
- * Before any call: `dead` for a token of the wrong shape, `unavailable` for a cross-origin POST
- * (refused unreported), `off_on_preview` when the credential routes are off. Then the check gives
- * the rest through `openResetLinkStateFrom`: `ready` live at check time (and only then stored),
- * `dead` its `AUTH_TOKEN_INVALID`, `rate_limited` its 429 with Retry-After (never shown as dead),
- * `unavailable` any other answer. `ready` is never proof at confirm time: the token can be used,
- * replaced or expire first. Never holds a token.
+ * What the reset link's open action answers (ADR 0021 Addenda 1i, I2 and I3, 1j, J5 and K1, and
+ * 1k, L1). Before any call: `dead` for a token of the wrong shape, `unavailable` for a cross-origin
+ * POST (refused unreported), `off_on_preview` when the credential routes are off. Then the check
+ * gives the rest through `openResetLinkStateFrom`: `ready` live at check time (and only then
+ * stored), with the fingerprint of the token it checked for the reset form to send back, `dead` its
+ * `AUTH_TOKEN_INVALID`, `rate_limited` its 429 with Retry-After (never shown as dead), `unavailable`
+ * any other answer. `ready` is never proof at confirm time: the token can be used, replaced or
+ * expire first. Never holds a token.
  */
 export type OpenResetLinkState =
-  | { readonly kind: 'ready' }
+  | {
+      readonly kind: 'ready';
+      readonly fingerprint: ResetTokenFingerprint;
+    }
   | { readonly kind: 'dead' }
   | {
       readonly kind: 'rate_limited';
@@ -49,10 +54,11 @@ export function resetLinkStateOf(fragment: ResetLinkFragment): ResetLinkState {
  * `ready`, only a 400 `AUTH_TOKEN_INVALID` is `dead` and only a 429 `TOO_MANY_REQUESTS` is
  * `rate_limited`. Anything else is `unavailable`, never dead: an `AUTH_BUSY` (check hashes nothing,
  * so it is off contract), a code at a status the route never sends, a 429 without the envelope, a
- * body off contract or no answer at all.
+ * body off contract or no answer at all. Only `ready` carries `fingerprint`, exactly as given.
  */
 export function openResetLinkStateFrom(
   callResult: CredentialCallResult<undefined>,
+  fingerprint: ResetTokenFingerprint,
 ): OpenResetLinkState {
   if (callResult.kind === 'refused') {
     return callResult.reason === 'preview_deployment'
@@ -61,7 +67,7 @@ export function openResetLinkStateFrom(
   }
   const { result } = callResult;
   if (result.ok) {
-    return { kind: 'ready' };
+    return { kind: 'ready', fingerprint };
   }
   const { failure } = result;
   if (failure.kind !== 'api_error') {

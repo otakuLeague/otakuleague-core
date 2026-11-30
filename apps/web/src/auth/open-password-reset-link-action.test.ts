@@ -61,7 +61,8 @@ const CLIENT_IP_UNKNOWN: CheckCall = {
   kind: 'refused',
   reason: 'client_ip_unknown',
 };
-const READY = { kind: 'ready' };
+// ADR 0021 Addendum 1k: the first 8 hex of SHA-256 over the label then TOKEN, recomputed with Node.
+const READY = { kind: 'ready', fingerprint: 'b1b93932' };
 const UNAVAILABLE = { kind: 'unavailable' };
 const RATE_LIMITED = { kind: 'rate_limited', retryAfterSeconds: 540 };
 
@@ -115,6 +116,19 @@ describe('openPasswordResetLinkAction', () => {
     expectWrites([STORED]);
     expect(mocks.reportClientIpUnknown).not.toHaveBeenCalled();
     expect(mocks.reportAuthCallFault).not.toHaveBeenCalled();
+    expect(JSON.stringify(state)).not.toContain(TOKEN);
+  });
+
+  // L1: the fingerprint names the token this open checked and stored, never another one.
+  it('answers another fingerprint for another token, each stored under its own value', async () => {
+    const other = `${TOKEN.slice(0, -1)}f`;
+
+    expect(await openPasswordResetLinkAction(other)).toStrictEqual({
+      kind: 'ready',
+      fingerprint: '56d99925',
+    });
+    expect(await openPasswordResetLinkAction(TOKEN)).toStrictEqual(READY);
+    expectWrites([['__Host-ol_reset', other, STORED[2]], STORED]);
   });
 
   it('on loopback http stores the plain name, without Secure', async () => {
@@ -144,7 +158,7 @@ describe('openPasswordResetLinkAction', () => {
             : failedWith({ kind: 'invalid_response', status: 200 }),
       );
 
-      expect(await openPasswordResetLinkAction(TOKEN)).toEqual(state);
+      expect(await openPasswordResetLinkAction(TOKEN)).toStrictEqual(state);
       expectWrites(writes);
       expect(mocks.reportAuthCallFault.mock.calls).toEqual(faults);
     },
@@ -215,7 +229,7 @@ describe('openPasswordResetLinkAction', () => {
       mocks.credentialCall.mockResolvedValue(callResult);
       const answer = await openPasswordResetLinkAction(TOKEN);
 
-      expect(answer).toEqual(state);
+      expect(answer).toStrictEqual(state);
       expect(mocks.credentialCall).toHaveBeenCalledTimes(1);
       expectWrites([]);
       expect(mocks.reportClientIpUnknown.mock.calls).toEqual(

@@ -14,6 +14,7 @@ import {
   openResetLinkStateFrom,
   type OpenResetLinkState,
 } from './reset-link-state';
+import { resetTokenFingerprintOf } from './reset-token-fingerprint';
 import { isSameOrigin, readWebPublicUrl } from './web-public-url';
 
 /**
@@ -25,7 +26,8 @@ import { isSameOrigin, readWebPublicUrl } from './web-public-url';
  * `password-reset-token` counter, which confirm shares); `client_ip_unknown` and faults are reported
  * as `reset-check`, never the visitor's 400 or 429. Nothing is written before the answer, then one
  * reset cookie for `ready` and nothing otherwise: a dead answer never clears another tab's cookie
- * (W2). No cookie read, redirect or try/catch: a configuration error surfaces with nothing stored.
+ * (W2). `ready` carries the fingerprint of this token (1k, L1), never the token. No cookie read,
+ * redirect or try/catch: a configuration error surfaces with nothing stored.
  */
 export async function openPasswordResetLinkAction(
   token: unknown,
@@ -60,7 +62,10 @@ export async function openPasswordResetLinkAction(
   if (fault !== undefined) {
     reportAuthCallFault('reset-check', fault);
   }
-  const state = openResetLinkStateFrom(callResult);
+  const state = openResetLinkStateFrom(
+    callResult,
+    resetTokenFingerprintOf(resetToken),
+  );
   if (state.kind === 'ready') {
     const { name, options } = resetCookie(webPublicUrl);
     (await cookies()).set(name, resetToken, options);
