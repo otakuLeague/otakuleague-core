@@ -3,13 +3,13 @@ import type { CredentialCallResult } from './credential-call';
 import type { ResetLinkFragment } from './reset-link-fragment';
 
 /**
- * What the reset link's open action answers (ADR 0021 Addenda 1i, I2 and I3, and 1j, J5). Before
- * any call: `dead` for a token of the wrong shape, `unavailable` for a cross-origin POST (refused
- * unreported), `off_on_preview` when the credential routes are off. From 1j-b2, which wires
- * `openResetLinkStateFrom` into the action, the check gives the rest: `ready` live at check time,
+ * What the reset link's open action answers (ADR 0021 Addenda 1i, I2 and I3, and 1j, J5 and K1).
+ * Before any call: `dead` for a token of the wrong shape, `unavailable` for a cross-origin POST
+ * (refused unreported), `off_on_preview` when the credential routes are off. Then the check gives
+ * the rest through `openResetLinkStateFrom`: `ready` live at check time (and only then stored),
  * `dead` its `AUTH_TOKEN_INVALID`, `rate_limited` its 429 with Retry-After (never shown as dead),
- * `unavailable` any other answer. Until then `ready` only means stored, not checked. Never holds a
- * token.
+ * `unavailable` any other answer. `ready` is never proof at confirm time: the token can be used,
+ * replaced or expire first. Never holds a token.
  */
 export type OpenResetLinkState =
   | { readonly kind: 'ready' }

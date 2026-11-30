@@ -178,12 +178,24 @@ describe('reportAuthCallFault', () => {
     vi.resetModules();
     const resendReporters = await import('./auth-reports');
     resendReporters.reportClientIpUnknown('email-resend', 5_000);
-    resendReporters.reportAuthCallFault('email-resend', 'invalid_response', 5_000);
+    resendReporters.reportAuthCallFault(
+      'email-resend',
+      'invalid_response',
+      5_000,
+    );
+    vi.resetModules();
+    const resetReporters = await import('./auth-reports');
+    resetReporters.reportClientIpUnknown('reset-check', 5_000);
+    resetReporters.reportAuthCallFault(
+      'reset-check',
+      'invalid_response',
+      5_000,
+    );
 
     const sent = mocks.captureMessage.mock.calls.map(
       ([, context]: unknown[]) => context,
     );
-    expect(sent).toHaveLength(9);
+    expect(sent).toHaveLength(11);
     expect(sent.slice(5)).toEqual([
       expect.objectContaining({ tags: { auth_route: 'email-confirm' } }),
       expect.objectContaining({
@@ -192,6 +204,10 @@ describe('reportAuthCallFault', () => {
       expect.objectContaining({ tags: { auth_route: 'email-resend' } }),
       expect.objectContaining({
         tags: { auth_route: 'email-resend', auth_fault: 'invalid_response' },
+      }),
+      expect.objectContaining({ tags: { auth_route: 'reset-check' } }),
+      expect.objectContaining({
+        tags: { auth_route: 'reset-check', auth_fault: 'invalid_response' },
       }),
     ]);
     expect(

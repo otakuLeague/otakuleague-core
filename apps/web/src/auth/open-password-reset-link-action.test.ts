@@ -1,31 +1,33 @@
 // @vitest-environment node
+import type { ApiErrorCode } from '@otakuleague/shared-types';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ApiFailure } from '../api/client';
+import type {
+  CredentialCallResult,
+  CredentialRequest,
+} from './credential-call';
 import { openPasswordResetLinkAction } from './open-password-reset-link-action';
 
+// Not mocked: `next/navigation`. A redirect would throw, and every test here expects an answer.
 const mocks = vi.hoisted(() => ({
   headers: vi.fn(),
   jar: { get: vi.fn(), getAll: vi.fn(), has: vi.fn(), set: vi.fn() },
   credentialCall: vi.fn(),
-  redirect: vi.fn(),
-  captureException: vi.fn(),
-  captureMessage: vi.fn(),
+  reportClientIpUnknown: vi.fn(),
+  reportAuthCallFault: vi.fn(),
 }));
 vi.mock('next/headers', () => ({
   cookies: () => Promise.resolve(mocks.jar),
   headers: mocks.headers,
 }));
-// Never called on this path: mocked only so a call would show.
 vi.mock('./credential-call', async (importOriginal) => ({
   ...(await importOriginal<typeof import('./credential-call')>()),
   credentialCall: mocks.credentialCall,
 }));
-vi.mock('next/navigation', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('next/navigation')>()),
-  redirect: mocks.redirect,
-}));
-vi.mock('@sentry/nextjs', () => ({
-  captureException: mocks.captureException,
-  captureMessage: mocks.captureMessage,
+vi.mock('./auth-reports', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./auth-reports')>()),
+  reportClientIpUnknown: mocks.reportClientIpUnknown,
+  reportAuthCallFault: mocks.reportAuthCallFault,
 }));
 
 const TOKEN = 'rT-9_Kq2Lm7Wv4Bn8Hr3Td6Yp1Fs0Zx5Cj2Gh7Uk4Ae';
@@ -33,20 +35,57 @@ const ORIGIN = 'https://beta.otakuleague.com';
 const OPTIONS = { httpOnly: true, secure: true, sameSite: 'lax', path: '/' };
 const STORED = ['__Host-ol_reset', TOKEN, { ...OPTIONS, maxAge: 600 }];
 
+type CheckCall = CredentialCallResult<undefined>;
+const LIVE: CheckCall = {
+  kind: 'called',
+  result: { ok: true, data: undefined },
+};
+const failedWith = (failure: ApiFailure): CheckCall => ({
+  kind: 'called',
+  result: { ok: false, failure },
+});
+/** The token rides in every message, so an action that passed the envelope on would show it. */
+const apiError = (status: number, code: ApiErrorCode, retryAfter?: number) =>
+  failedWith({
+    kind: 'api_error',
+    status,
+    error: {
+      error:
+        code === 'VALIDATION_FAILED'
+          ? { code, message: TOKEN, details: [] }
+          : { code, message: TOKEN },
+    },
+    ...(retryAfter === undefined ? {} : { retryAfterSeconds: retryAfter }),
+  });
+const CLIENT_IP_UNKNOWN: CheckCall = {
+  kind: 'refused',
+  reason: 'client_ip_unknown',
+};
+const READY = { kind: 'ready' };
+const UNAVAILABLE = { kind: 'unavailable' };
+const RATE_LIMITED = { kind: 'rate_limited', retryAfterSeconds: 540 };
+
 const withOrigin = (origin: string | undefined) =>
   mocks.headers.mockResolvedValue(
     new Headers(origin === undefined ? {} : { origin }),
   );
 
-/** Nothing reached a cookie, the API, a redirect or Sentry. */
+/** Nothing reached a cookie, the API or Sentry. */
 const expectNoSideEffect = () => {
   for (const method of Object.values(mocks.jar)) {
     expect(method).not.toHaveBeenCalled();
   }
   expect(mocks.credentialCall).not.toHaveBeenCalled();
-  expect(mocks.redirect).not.toHaveBeenCalled();
-  expect(mocks.captureException).not.toHaveBeenCalled();
-  expect(mocks.captureMessage).not.toHaveBeenCalled();
+  expect(mocks.reportClientIpUnknown).not.toHaveBeenCalled();
+  expect(mocks.reportAuthCallFault).not.toHaveBeenCalled();
+};
+
+/** The cookie jar saw exactly these writes and was never read. */
+const expectWrites = (writes: unknown[]) => {
+  expect(mocks.jar.set.mock.calls).toEqual(writes);
+  expect(mocks.jar.get).not.toHaveBeenCalled();
+  expect(mocks.jar.getAll).not.toHaveBeenCalled();
+  expect(mocks.jar.has).not.toHaveBeenCalled();
 };
 
 beforeEach(() => {
@@ -56,22 +95,26 @@ beforeEach(() => {
   vi.stubEnv('VERCEL_ENV', 'production');
   vi.stubEnv('WEB_PUBLIC_URL', ORIGIN);
   withOrigin(ORIGIN);
+  mocks.credentialCall.mockResolvedValue(LIVE);
 });
 
 describe('openPasswordResetLinkAction', () => {
-  it('stores the mailed token in one reset cookie (10 min) and answers ready, nothing else', async () => {
+  it('checks the token once, then stores it in one reset cookie (10 min) and answers ready', async () => {
     const state = await openPasswordResetLinkAction(TOKEN);
 
-    expect(state).toEqual({ kind: 'ready' });
-    expect(mocks.jar.set.mock.calls).toEqual([STORED]);
-    expect(JSON.stringify(state)).not.toContain(TOKEN);
-    expect(mocks.jar.get).not.toHaveBeenCalled();
-    expect(mocks.jar.getAll).not.toHaveBeenCalled();
-    expect(mocks.jar.has).not.toHaveBeenCalled();
-    expect(mocks.credentialCall).not.toHaveBeenCalled();
-    expect(mocks.redirect).not.toHaveBeenCalled();
-    expect(mocks.captureException).not.toHaveBeenCalled();
-    expect(mocks.captureMessage).not.toHaveBeenCalled();
+    expect(state).toEqual(READY);
+    expect(mocks.credentialCall.mock.calls).toEqual([
+      [
+        {
+          path: '/auth/password-reset/check',
+          body: { token: TOKEN },
+          isExpectedBody: expect.any(Function) as unknown,
+        },
+      ],
+    ]);
+    expectWrites([STORED]);
+    expect(mocks.reportClientIpUnknown).not.toHaveBeenCalled();
+    expect(mocks.reportAuthCallFault).not.toHaveBeenCalled();
   });
 
   it('on loopback http stores the plain name, without Secure', async () => {
@@ -79,29 +122,161 @@ describe('openPasswordResetLinkAction', () => {
     vi.stubEnv('WEB_PUBLIC_URL', 'http://localhost:3000');
     withOrigin('http://localhost:3000');
 
-    expect(await openPasswordResetLinkAction(TOKEN)).toEqual({ kind: 'ready' });
-    expect(mocks.jar.set.mock.calls).toEqual([
+    expect(await openPasswordResetLinkAction(TOKEN)).toEqual(READY);
+    expectWrites([
       ['ol_reset', TOKEN, { ...OPTIONS, secure: false, maxAge: 600 }],
     ]);
   });
 
-  // Replay: opening spends nothing (I1), so the same link opened again leaves the same cookie.
-  it('stores the same value on every open of one link', async () => {
-    for (let open = 0; open < 3; open += 1) {
-      expect(await openPasswordResetLinkAction(TOKEN)).toEqual({
-        kind: 'ready',
-      });
-    }
-    expect(mocks.jar.set.mock.calls).toEqual([STORED, STORED, STORED]);
+  // M2: the client hands an empty 204 or 205 over as `undefined`, so only that body is live.
+  it.each([
+    [undefined, READY, [STORED], []],
+    [{}, UNAVAILABLE, [], [['reset-check', 'invalid_response']]],
+    [null, UNAVAILABLE, [], [['reset-check', 'invalid_response']]],
+    ['', UNAVAILABLE, [], [['reset-check', 'invalid_response']]],
+  ])(
+    'takes a 2xx with body %o as %o through its body guard',
+    async (body, state, writes, faults) => {
+      mocks.credentialCall.mockImplementation(
+        ({ isExpectedBody }: CredentialRequest<undefined>): CheckCall =>
+          isExpectedBody(body)
+            ? LIVE
+            : failedWith({ kind: 'invalid_response', status: 200 }),
+      );
+
+      expect(await openPasswordResetLinkAction(TOKEN)).toEqual(state);
+      expectWrites(writes);
+      expect(mocks.reportAuthCallFault.mock.calls).toEqual(faults);
+    },
+  );
+
+  // The visitor's own answers (dead, rate limited, malformed) and outages are never reported.
+  // A refusal (preview, forwarded hop, unknown IP) sent no request to the API.
+  it.each([
+    [
+      '400 AUTH_TOKEN_INVALID',
+      apiError(400, 'AUTH_TOKEN_INVALID'),
+      { kind: 'dead' },
+    ],
+    [
+      '429 with Retry-After',
+      apiError(429, 'TOO_MANY_REQUESTS', 540),
+      RATE_LIMITED,
+    ],
+    [
+      '429 without Retry-After',
+      apiError(429, 'TOO_MANY_REQUESTS'),
+      { kind: 'rate_limited', retryAfterSeconds: null },
+    ],
+    ['429 AUTH_BUSY', apiError(429, 'AUTH_BUSY', 2), UNAVAILABLE],
+    ['503 envelope', apiError(503, 'SERVICE_UNAVAILABLE'), UNAVAILABLE],
+    [
+      '502 page',
+      failedWith({ kind: 'invalid_response', status: 502 }),
+      UNAVAILABLE,
+    ],
+    ['timeout', failedWith({ kind: 'timeout' }), UNAVAILABLE],
+    ['network', failedWith({ kind: 'network' }), UNAVAILABLE],
+    ['400 VALIDATION_FAILED', apiError(400, 'VALIDATION_FAILED'), UNAVAILABLE],
+    [
+      'a preview refusal',
+      { kind: 'refused', reason: 'preview_deployment' },
+      { kind: 'off_on_preview' },
+    ],
+    // A visitor can send `x-action-forwarded`: never reported.
+    [
+      'action_forwarded',
+      { kind: 'refused', reason: 'action_forwarded' },
+      UNAVAILABLE,
+    ],
+    [
+      '403 INTERNAL_KEY_REQUIRED',
+      apiError(403, 'INTERNAL_KEY_REQUIRED'),
+      UNAVAILABLE,
+      'internal_key_refused',
+    ],
+    [
+      'a 200 with a body',
+      failedWith({ kind: 'invalid_response', status: 200 }),
+      UNAVAILABLE,
+      'invalid_response',
+    ],
+    // M3: a 429 without the envelope has no Retry-After to trust.
+    [
+      'a 429 without the envelope',
+      failedWith({ kind: 'invalid_response', status: 429 }),
+      UNAVAILABLE,
+      'invalid_response',
+    ],
+    ['client_ip_unknown', CLIENT_IP_UNKNOWN, UNAVAILABLE],
+  ] satisfies [string, CheckCall, object, string?][])(
+    'answers %s with the state in its row, 0 writes and its fault report if any',
+    async (_, callResult, state, fault?: string) => {
+      mocks.credentialCall.mockResolvedValue(callResult);
+      const answer = await openPasswordResetLinkAction(TOKEN);
+
+      expect(answer).toEqual(state);
+      expect(mocks.credentialCall).toHaveBeenCalledTimes(1);
+      expectWrites([]);
+      expect(mocks.reportClientIpUnknown.mock.calls).toEqual(
+        callResult === CLIENT_IP_UNKNOWN ? [['reset-check']] : [],
+      );
+      expect(mocks.reportAuthCallFault.mock.calls).toEqual(
+        fault === undefined ? [] : [['reset-check', fault]],
+      );
+      expect(
+        JSON.stringify([
+          answer,
+          mocks.reportClientIpUnknown.mock.calls,
+          mocks.reportAuthCallFault.mock.calls,
+        ]),
+      ).not.toContain(TOKEN);
+    },
+  );
+
+  it('writes nothing while the check is pending, then exactly once', async () => {
+    let answer: (callResult: CheckCall) => void = () => undefined;
+    mocks.credentialCall.mockReturnValue(
+      new Promise<CheckCall>((resolve) => {
+        answer = resolve;
+      }),
+    );
+    const open = openPasswordResetLinkAction(TOKEN);
+    await vi.waitFor(() => {
+      expect(mocks.credentialCall).toHaveBeenCalledTimes(1);
+    });
+    expect(mocks.jar.set).not.toHaveBeenCalled();
+
+    answer(LIVE);
+    expect(await open).toEqual(READY);
+    expectWrites([STORED]);
   });
 
-  // Brute force: no liveness check, so a guessed token and the real one get the same answer.
-  it('answers ready to any well-formed token, with no API call: no oracle for guessing', async () => {
-    const guessed = 'A'.repeat(43);
-    expect(await openPasswordResetLinkAction(guessed)).toEqual(
-      await openPasswordResetLinkAction(TOKEN),
+  // Replay and brute force: each open is one counted check, never a retry, so the API's limit ends them.
+  it('checks once per open: three opens are three calls, the third rate limited', async () => {
+    mocks.credentialCall
+      .mockResolvedValueOnce(LIVE)
+      .mockResolvedValueOnce(apiError(400, 'AUTH_TOKEN_INVALID'))
+      .mockResolvedValueOnce(apiError(429, 'TOO_MANY_REQUESTS', 540));
+    const states = [];
+    for (let open = 0; open < 3; open += 1) {
+      states.push(await openPasswordResetLinkAction(TOKEN));
+    }
+
+    expect(states).toEqual([READY, { kind: 'dead' }, RATE_LIMITED]);
+    expect(mocks.credentialCall).toHaveBeenCalledTimes(3);
+    expectWrites([STORED]);
+  });
+
+  it('lets a configuration error from the check propagate, with no write', async () => {
+    const configurationError = new Error('Invalid web configuration');
+    mocks.credentialCall.mockRejectedValue(configurationError);
+
+    await expect(openPasswordResetLinkAction(TOKEN)).rejects.toBe(
+      configurationError,
     );
-    expect(mocks.credentialCall).not.toHaveBeenCalled();
+    expect(mocks.credentialCall).toHaveBeenCalledTimes(1);
+    expectWrites([]);
   });
 
   it.each(['preview', 'development', ''])(
@@ -126,13 +301,11 @@ describe('openPasswordResetLinkAction', () => {
     'https://beta.otakuleague.com.evil.example',
     'https://beta.otakuleague.com:8443',
   ])(
-    'refuses Origin %o (CSRF: a foreign site planting its token) with 0 writes, unreported',
+    'refuses Origin %o (CSRF: a foreign site planting its token) with 0 calls and 0 writes, unreported',
     async (origin) => {
       withOrigin(origin);
 
-      expect(await openPasswordResetLinkAction(TOKEN)).toEqual({
-        kind: 'unavailable',
-      });
+      expect(await openPasswordResetLinkAction(TOKEN)).toEqual(UNAVAILABLE);
       expectNoSideEffect();
     },
   );
@@ -150,12 +323,12 @@ describe('openPasswordResetLinkAction', () => {
     ['the standard base64 alphabet', `${TOKEN.slice(1)}+`],
     ['a trailing newline', `${TOKEN}\n`],
     ['a leading space', ` ${TOKEN.slice(1)}`],
-  ])('answers dead to %s with 0 writes', async (_, token) => {
+  ])('answers dead to %s with 0 calls and 0 writes', async (_, token) => {
     expect(await openPasswordResetLinkAction(token)).toEqual({ kind: 'dead' });
     expectNoSideEffect();
   });
 
-  it('lets a missing WEB_PUBLIC_URL throw before the Origin is read, with no write', async () => {
+  it('lets a missing WEB_PUBLIC_URL throw before the Origin is read, with no call or write', async () => {
     vi.stubEnv('WEB_PUBLIC_URL', undefined);
 
     await expect(openPasswordResetLinkAction(TOKEN)).rejects.toBeInstanceOf(
