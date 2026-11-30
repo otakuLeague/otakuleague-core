@@ -8,63 +8,70 @@ afterEach(cleanup);
 
 /** ADR 0021 Addendum 1j, J3, copied here on purpose: a copy change must change this table too. */
 const SCREENS: readonly {
-  readonly kind: ResetLinkState['kind'];
+  readonly state: ResetLinkState;
   readonly tone: 'ok' | 'wait';
   readonly heading: string;
   readonly sentence: string;
 }[] = [
   {
-    kind: 'opening',
+    state: { kind: 'opening' },
     tone: 'wait',
     heading: 'Opening your link',
     sentence:
       'This takes a moment. If nothing changes after a few seconds, open the link from your email again.',
   },
   {
-    kind: 'absent',
+    state: { kind: 'absent' },
     tone: 'wait',
     heading: 'Reset your password',
     sentence:
       'Open the link from your email. For your safety the link is removed from the address bar, so this page cannot be reloaded.',
   },
   {
-    kind: 'dead',
+    state: { kind: 'dead' },
     tone: 'wait',
     heading: "This link doesn't work anymore",
     sentence:
       'It has expired, was already used or is incomplete. Use the link in our newest email.',
   },
   {
-    kind: 'ready',
+    state: { kind: 'ready' },
     tone: 'ok',
     heading: 'Link opened',
     sentence: 'Your reset link is open in this browser.',
   },
   {
-    kind: 'unavailable',
+    state: { kind: 'unavailable' },
     tone: 'wait',
     heading: "We couldn't open your link",
     sentence: 'Nothing was used up. Open the link from your email again.',
   },
   {
-    kind: 'failed',
+    state: { kind: 'failed' },
     tone: 'wait',
     heading: "We couldn't open your link",
     sentence:
       'Check your connection, then open the link from your email again.',
   },
   {
-    kind: 'throttled',
+    state: { kind: 'throttled' },
     tone: 'wait',
     heading: 'Too many requests',
     sentence:
       'Too many requests from your network. Wait a minute, then open the link from your email again.',
   },
   {
-    kind: 'off_on_preview',
+    state: { kind: 'off_on_preview' },
     tone: 'wait',
     heading: 'Password reset is off on preview deployments',
     sentence: 'Use the live site to reset your password.',
+  },
+  {
+    state: { kind: 'rate_limited', retryAfterSeconds: 540 },
+    tone: 'wait',
+    heading: 'Too many requests',
+    sentence:
+      'Too many reset attempts from your network. Nothing was used up. Open the link from your email again in 9 minutes.',
   },
 ];
 
@@ -82,16 +89,17 @@ describe('ResetLinkView', () => {
       failed: true,
       throttled: true,
       off_on_preview: true,
+      rate_limited: true,
     };
-    expect(SCREENS.map(({ kind }) => kind).sort()).toEqual(
+    expect(SCREENS.map(({ state }) => state.kind).sort()).toEqual(
       Object.keys(kinds).sort(),
     );
   });
 
   it.each(SCREENS)(
-    '$kind: one h1, its sentence, a $tone badge and one link back to sign in',
-    ({ kind, tone, heading, sentence }) => {
-      const { container } = render(<ResetLinkView state={{ kind }} />);
+    '$state.kind: one h1, its sentence, a $tone badge and one link back to sign in',
+    ({ state, tone, heading, sentence }) => {
+      const { container } = render(<ResetLinkView state={state} />);
 
       const headings = screen.getAllByRole('heading', { level: 1 });
       expect(headings).toHaveLength(1);
@@ -112,9 +120,9 @@ describe('ResetLinkView', () => {
   );
 
   it('holds the no-JavaScript line in the opening screen only', () => {
-    for (const { kind } of SCREENS) {
-      const html = renderToString(<ResetLinkView state={{ kind }} />);
-      if (kind === 'opening') {
+    for (const { state } of SCREENS) {
+      const html = renderToString(<ResetLinkView state={state} />);
+      if (state.kind === 'opening') {
         expect(html).toContain(
           `<noscript><p class="au-hint">${NOSCRIPT_LINE}</p></noscript>`,
         );
@@ -128,15 +136,34 @@ describe('ResetLinkView', () => {
   it('tells the member to reload only in the no-JavaScript line', () => {
     const RELOAD = /\breload\b/i;
     expect(NOSCRIPT_LINE).toMatch(RELOAD);
-    for (const { kind } of SCREENS) {
-      const html = renderToString(<ResetLinkView state={{ kind }} />);
+    for (const { state } of SCREENS) {
+      const html = renderToString(<ResetLinkView state={state} />);
       const visible = html.replace(/<noscript>[\s\S]*<\/noscript>/, '');
       expect(visible).not.toMatch(RELOAD);
     }
-    expect(SCREENS.find(({ kind }) => kind === 'opening')?.sentence).toContain(
-      'open the link from your email again',
-    );
+    expect(
+      SCREENS.find(({ state }) => state.kind === 'opening')?.sentence,
+    ).toContain('open the link from your email again');
   });
+
+  it.each<[number | null, string]>([
+    [540, 'in 9 minutes'],
+    [1, 'in 1 minute'],
+    [null, 'in a few minutes'],
+  ])(
+    'rate_limited for Retry-After %s says "%s" and never that the link is dead',
+    (retryAfterSeconds, wait) => {
+      const html = renderToString(
+        <ResetLinkView state={{ kind: 'rate_limited', retryAfterSeconds }} />,
+      );
+
+      expect(html).toContain(`Open the link from your email again ${wait}.`);
+      expect(html).not.toMatch(/doesn(&#x27;|')t work anymore|\breload\b/i);
+      expect(html).not.toContain(
+        'Wait a minute, then open the link from your email again.',
+      );
+    },
+  );
 
   it('remounts on a new state and focuses the new h1', async () => {
     let view: ReturnType<typeof render> | undefined;

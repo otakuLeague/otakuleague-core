@@ -113,6 +113,15 @@ export const PASSWORD_RESET_LINK = {
   tokenIn: 'fragment',
 } as const;
 
+/**
+ * POST /auth/password-reset/check body (ADR 0021). Sent only by the web server. The answer is a
+ * bodiless 204 when the token is live, so there is no response type.
+ */
+export interface PasswordResetCheckRequest {
+  /** The token from the reset link, as the link carried it; at most 128 characters. */
+  readonly token: string;
+}
+
 /** POST /auth/email-verification/confirm body (ADR 0020 Addendum 1e-ii). Sent only by the web server. */
 export interface EmailVerificationConfirmRequest {
   /** The emailed token, as the link carried it; at most 128 characters. */

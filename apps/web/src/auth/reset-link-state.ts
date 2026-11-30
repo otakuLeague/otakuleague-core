@@ -1,15 +1,23 @@
 import type { ActionThrownState } from './action-thrown-state';
+import type { CredentialCallResult } from './credential-call';
 import type { ResetLinkFragment } from './reset-link-fragment';
 
 /**
- * What the reset link's open action answers (ADR 0021 Addendum 1i, I2 and I3). `ready`: the token is
- * stored in the reset cookie, not checked yet (1j-b adds the check); `dead`: not of the token shape,
- * nothing written; `unavailable`: a cross-origin POST, refused unreported; `off_on_preview`: the
- * credential routes are off on this deployment. Never holds a token.
+ * What the reset link's open action answers (ADR 0021 Addenda 1i, I2 and I3, and 1j, J5). Before
+ * any call: `dead` for a token of the wrong shape, `unavailable` for a cross-origin POST (refused
+ * unreported), `off_on_preview` when the credential routes are off. From 1j-b2, which wires
+ * `openResetLinkStateFrom` into the action, the check gives the rest: `ready` live at check time,
+ * `dead` its `AUTH_TOKEN_INVALID`, `rate_limited` its 429 with Retry-After (never shown as dead),
+ * `unavailable` any other answer. Until then `ready` only means stored, not checked. Never holds a
+ * token.
  */
 export type OpenResetLinkState =
   | { readonly kind: 'ready' }
   | { readonly kind: 'dead' }
+  | {
+      readonly kind: 'rate_limited';
+      readonly retryAfterSeconds: number | null;
+    }
   | { readonly kind: 'unavailable' }
   | { readonly kind: 'off_on_preview' };
 
@@ -34,4 +42,40 @@ export function resetLinkStateOf(fragment: ResetLinkFragment): ResetLinkState {
     case 'token':
       return { kind: 'opening' };
   }
+}
+
+/**
+ * The check's answer (ADR 0021 Addendum 1j, J5) by error code and status together: a 2xx is
+ * `ready`, only a 400 `AUTH_TOKEN_INVALID` is `dead` and only a 429 `TOO_MANY_REQUESTS` is
+ * `rate_limited`. Anything else is `unavailable`, never dead: an `AUTH_BUSY` (check hashes nothing,
+ * so it is off contract), a code at a status the route never sends, a 429 without the envelope, a
+ * body off contract or no answer at all.
+ */
+export function openResetLinkStateFrom(
+  callResult: CredentialCallResult<undefined>,
+): OpenResetLinkState {
+  if (callResult.kind === 'refused') {
+    return callResult.reason === 'preview_deployment'
+      ? { kind: 'off_on_preview' }
+      : { kind: 'unavailable' };
+  }
+  const { result } = callResult;
+  if (result.ok) {
+    return { kind: 'ready' };
+  }
+  const { failure } = result;
+  if (failure.kind !== 'api_error') {
+    return { kind: 'unavailable' };
+  }
+  const { code } = failure.error.error;
+  if (failure.status === 400 && code === 'AUTH_TOKEN_INVALID') {
+    return { kind: 'dead' };
+  }
+  if (failure.status === 429 && code === 'TOO_MANY_REQUESTS') {
+    return {
+      kind: 'rate_limited',
+      retryAfterSeconds: failure.retryAfterSeconds ?? null,
+    };
+  }
+  return { kind: 'unavailable' };
 }
