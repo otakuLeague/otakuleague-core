@@ -40,9 +40,12 @@ export class EmailAddress implements ValidatorConstraintInterface {
   }
 }
 
-/** Judges only strings within the raw bound: @IsString and PasswordMaxLength refuse the rest. */
+/**
+ * Judges only strings within the raw bound: @IsString and PasswordMaxLength refuse the rest. Also
+ * PasswordResetConfirmDto's: a new password meets exactly sign-up's rules (ADR 0021 "API").
+ */
 @ValidatorConstraint({ name: 'signUpPassword' })
-class SignUpPassword implements ValidatorConstraintInterface {
+export class SignUpPassword implements ValidatorConstraintInterface {
   validate(value: unknown): boolean {
     return (
       typeof value !== 'string' ||
@@ -58,11 +61,12 @@ class SignUpPassword implements ValidatorConstraintInterface {
 
 /**
  * ADR 0020 Addendum (1e-iii) decision 6: judges only strings within the raw bound, apart from the
- * length and digit rule, so a password can get both messages. Never for an existing password
- * (sign-in, confirm): refusing one there would lock a member out.
+ * length and digit rule, so a password can get both messages. New passwords only (sign-up, reset
+ * confirm), never an existing one (sign-in, email confirm): refusing one there would lock a member
+ * out.
  */
 @ValidatorConstraint({ name: 'notCommonPassword' })
-class NotCommonPassword implements ValidatorConstraintInterface {
+export class NotCommonPassword implements ValidatorConstraintInterface {
   validate(value: unknown): boolean {
     return (
       typeof value !== 'string' ||

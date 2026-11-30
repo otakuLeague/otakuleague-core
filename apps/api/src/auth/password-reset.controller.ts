@@ -22,6 +22,7 @@ import type { ClientIpKey } from './auth-rate-limit-rules';
 import { ClientIp, CredentialGuard } from './credential.guard';
 import {
   PasswordResetCheckDto,
+  PasswordResetConfirmDto,
   PasswordResetRequestDto,
 } from './password-reset.dto';
 import { PasswordResetService } from './password-reset.service';
@@ -139,6 +140,66 @@ export class PasswordResetController {
         // Only `live` may give a 204: an outcome added later without a case is a 500, never a pass.
         const unhandled: never = outcome;
         throw new Error('Unhandled reset check outcome', { cause: unhandled });
+      }
+    }
+  }
+
+  @Post('confirm')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @UseGuards(CredentialGuard)
+  // The answer says whether a password changed: no cache may keep it.
+  @Header('Cache-Control', 'no-store')
+  @ApiHeader({
+    name: 'X-Client-Ip',
+    required: true,
+    description: "The visitor's IP, as the web server saw it.",
+  })
+  @ApiNoContentResponse({
+    description:
+      'The password is changed, the link is spent and every session of the account is signed out. No session is issued: the member signs in with the new password.',
+  })
+  @ApiBadRequestResponse({
+    description:
+      'AUTH_TOKEN_INVALID: an unknown, malformed, used, expired or replaced token (nothing changed). VALIDATION_FAILED: a missing or over-long token, a new password outside the sign-up rules, or an unknown field (nothing counted or spent). BAD_REQUEST: no valid X-Client-Ip.',
+  })
+  @ApiForbiddenResponse({
+    description:
+      'INTERNAL_KEY_REQUIRED: a caller other than the production web server.',
+  })
+  @ApiTooManyRequestsResponse({
+    description:
+      'TOO_MANY_REQUESTS: 10 checks and confirms together per IP per 15 min. AUTH_BUSY (Retry-After: 1): too many passwords being hashed; the link is not spent. Never retried by itself.',
+  })
+  @ApiServiceUnavailableResponse({ description: 'The database is down.' })
+  async confirm(
+    @Body() body: PasswordResetConfirmDto,
+    @ClientIp() ip: ClientIpKey,
+  ): Promise<void> {
+    const outcome = await this.resets.confirmReset({
+      token: body.token,
+      newPassword: body.newPassword,
+      ip,
+    });
+    switch (outcome.kind) {
+      case 'password_changed':
+        return;
+      case 'token_invalid':
+        throw new ApiException(HttpStatus.BAD_REQUEST, {
+          code: 'AUTH_TOKEN_INVALID',
+          message: RESET_TOKEN_INVALID_MESSAGE,
+        });
+      case 'rate_limited':
+        throw new ApiException(
+          HttpStatus.TOO_MANY_REQUESTS,
+          { code: 'TOO_MANY_REQUESTS', message: RESET_TOKEN_LIMITED_MESSAGE },
+          { retryAfterSeconds: outcome.retryAfterSeconds },
+        );
+      default: {
+        // Only `password_changed` may give a 204: a new outcome without a case is a 500.
+        const unhandled: never = outcome;
+        throw new Error('Unhandled reset confirm outcome', {
+          cause: unhandled,
+        });
       }
     }
   }
