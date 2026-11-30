@@ -1,5 +1,9 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { IDENTIFIER_MAX, PASSWORD_MIN } from '@otakuleague/shared-types';
+import {
+  IDENTIFIER_MAX,
+  type PasswordResetCheckRequest,
+  PASSWORD_MIN,
+} from '@otakuleague/shared-types';
 import { IsNotEmpty, IsString, MaxLength, Validate } from 'class-validator';
 import { PASSWORD_MAX } from './credential-rules';
 import { PasswordMaxLength } from './sign-in.dto';
@@ -29,7 +33,7 @@ export class PasswordResetRequestDto {
  * AUTH_TOKEN_INVALID, like an unknown one. A missing, empty, null or over-long token is 400
  * VALIDATION_FAILED before any counter. No message echoes the value.
  */
-export class PasswordResetCheckDto {
+export class PasswordResetCheckDto implements PasswordResetCheckRequest {
   @ApiProperty({
     description: 'The token from the reset link.',
     maxLength: AUTH_TOKEN_RAW_MAX,

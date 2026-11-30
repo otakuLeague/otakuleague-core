@@ -1,4 +1,5 @@
 import type { ResetLinkState } from '../../../src/auth/reset-link-state';
+import { retryWaitCopy } from '../../../src/auth/sign-in-form-view';
 import { EmailLinkScreen } from '../verify/email-link-screen';
 
 type ResetLinkScreen = {
@@ -8,8 +9,8 @@ type ResetLinkScreen = {
 };
 
 /**
- * ADR 0021 Addendum 1j, J3: the fixed copy per state. No screen tells the member to reload (a reload
- * reads `absent`), except the no-JavaScript line.
+ * ADR 0021 Addendum 1j, J3: the fixed copy per state; `rate_limited` adds its wait (`screenOf`). No
+ * screen tells the member to reload (a reload reads `absent`), except the no-JavaScript line.
  */
 const RESET_LINK_SCREENS = {
   opening: {
@@ -57,7 +58,25 @@ const RESET_LINK_SCREENS = {
     heading: 'Password reset is off on preview deployments',
     sentence: 'Use the live site to reset your password.',
   },
-} as const satisfies Record<ResetLinkState['kind'], ResetLinkScreen>;
+} as const satisfies Record<
+  Exclude<ResetLinkState['kind'], 'rate_limited'>,
+  ResetLinkScreen
+>;
+
+/**
+ * The API's 429 (J5) waits for its Retry-After and is never "doesn't work anymore"; `throttled` is
+ * the web proxy's own minute, a different source, so it keeps its own copy.
+ */
+function screenOf(state: ResetLinkState): ResetLinkScreen {
+  if (state.kind === 'rate_limited') {
+    return {
+      tone: 'wait',
+      heading: 'Too many requests',
+      sentence: `Too many reset attempts from your network. Nothing was used up. Open the link from your email again ${retryWaitCopy(state.retryAfterSeconds)}.`,
+    };
+  }
+  return RESET_LINK_SCREENS[state.kind];
+}
 
 /** Shown only in the `opening` screen (the server render): the fragment is still in the address bar. */
 const RESET_LINK_NOSCRIPT =
@@ -74,7 +93,7 @@ const BACK_TO_SIGN_IN = {
  * remounts the screen and its `FocusHeading` focuses the new `h1` (no live region). Never holds a token.
  */
 export function ResetLinkView({ state }: { readonly state: ResetLinkState }) {
-  const screen = RESET_LINK_SCREENS[state.kind];
+  const screen = screenOf(state);
   return (
     <EmailLinkScreen
       key={state.kind}
