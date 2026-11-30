@@ -187,9 +187,9 @@ Gate a, web half, part 1. `captureResetLinkFragment(window)` (`apps/web/src/auth
 - **Accepted risks.** Without JavaScript nothing runs: the token stays in the address bar and session history, and the page cannot use it (it dies after 1 h or one use). `replaceState` cleans the session entry, not the browser's own history database, which may keep the opened URL: permanent, whatever later slices do, bounded by the 1 h life, and dead after a completed reset. On the reset path only a fragment with a `token` key reloads the page.
 - **Remaining slices.** 1i link state, `ol_reset` and `openPasswordResetLinkAction` (the one caller of `takeResetLinkFragment`); 1j the `/auth/reset` page, which closes gate a; 1k `confirmPasswordResetAction`; 1l the `/auth/reset/password` form; 1m `requestPasswordResetAction`; 1n the `/auth/forgot-password` page and the "Forgot password?" link on sign-in.
 
-## Addendum (1i): opening the link, `ol_reset` and the link state (2026-11-30, planned)
+## Addendum (1i): opening the link, `ol_reset` and the link state (2026-11-30)
 
-Web only: no API change, no route, no dependency, no variable. Nothing mounts the hook before 1j, so the Server Action is in no route's module graph and the slice is inert. It answers D4's open question.
+Web only: no API change, no route, no dependency, no variable. Nothing mounts the hook before 1j, so the Server Action is in no route's module graph and the slice is inert. It answers D4's open question. Built as planned except I6's import trap (`sentry-import.test.ts`): 1i passed 400 lines (about 520 without the docs, most of them tests), so the trap is its own follow-up PR, as "Too complicated?" says; the three-import pin in `sentry-browser.test.ts` shipped with 1i.
 
 **Requirements.** The browser should be able to: (1) hand the captured token to the server once, after which no JavaScript holds it; (2) know what the link was (`absent`, dead, ready, try later) without a reload; (3) open the same mailed link again while it lives (second tab, expired cookie, failed open), because opening spends nothing.
 
