@@ -123,8 +123,8 @@ export function clearedVerifyCookie(
 /**
  * `ol_reset`: the mailed password-reset token itself, never an exchanged one (ADR 0021 Addendum 1i,
  * I1), so opening the same link again while it lives leaves the same cookie. Written only by the
- * reset link's open action, on a value of the token shape. Takeover-equivalent: whoever reads it can
- * set the account's password for the token's remaining life (up to 1 h).
+ * reset link's open action, after the check answered live (1j-b2). Takeover-equivalent: whoever
+ * reads it can set the account's password for the token's remaining life (up to 1 h).
  */
 export function resetCookie(
   webPublicUrl: WebPublicUrl,

@@ -248,9 +248,14 @@ it('next.config.ts keeps Server Action arguments out of the dev log, serves the 
   expect(nextConfig).toContain(
     'redirects: () => Promise.resolve([...LEGACY_AUTH_REDIRECTS]),',
   );
-  // The reset path's opener policy comes last (ADR 0021 Addendum 1j, K2).
-  expect(nextConfig.replace(/\s+/g, ' ')).toContain(
-    'Promise.resolve([ ...robotsHeaders(SEARCH_INDEXING), FRAME_DENY_RULE, RESET_LINK_OPENER_RULE, ]),',
+  // The reset path's opener policy comes last (ADR 0021 Addendum 1j, K2). Compared without
+  // whitespace or trailing commas, so a formatter's line breaks never fail it.
+  const compact = (text: string) =>
+    text.replace(/\s+/g, '').replace(/,(?=[\])])/g, '');
+  expect(compact(nextConfig)).toContain(
+    compact(
+      'Promise.resolve([...robotsHeaders(SEARCH_INDEXING), FRAME_DENY_RULE, RESET_LINK_OPENER_RULE]),',
+    ),
   );
   // No tracing code in the browser bundle: a transaction's URL keeps the reset link's fragment,
   // and beforeSend never scrubs one (ADR 0021 Decision 6).

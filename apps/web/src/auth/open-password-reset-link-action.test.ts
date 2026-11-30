@@ -151,41 +151,67 @@ describe('openPasswordResetLinkAction', () => {
   );
 
   // The visitor's own answers (dead, rate limited, malformed) and outages are never reported.
+  // A refusal (preview, forwarded hop, unknown IP) sent no request to the API.
   it.each([
-    [apiError(400, 'AUTH_TOKEN_INVALID'), { kind: 'dead' }],
-    [apiError(429, 'TOO_MANY_REQUESTS', 540), RATE_LIMITED],
     [
+      '400 AUTH_TOKEN_INVALID',
+      apiError(400, 'AUTH_TOKEN_INVALID'),
+      { kind: 'dead' },
+    ],
+    [
+      '429 with Retry-After',
+      apiError(429, 'TOO_MANY_REQUESTS', 540),
+      RATE_LIMITED,
+    ],
+    [
+      '429 without Retry-After',
       apiError(429, 'TOO_MANY_REQUESTS'),
       { kind: 'rate_limited', retryAfterSeconds: null },
     ],
-    [apiError(429, 'AUTH_BUSY', 2), UNAVAILABLE],
-    [apiError(503, 'SERVICE_UNAVAILABLE'), UNAVAILABLE],
-    [failedWith({ kind: 'invalid_response', status: 502 }), UNAVAILABLE],
-    [failedWith({ kind: 'timeout' }), UNAVAILABLE],
-    [failedWith({ kind: 'network' }), UNAVAILABLE],
-    [apiError(400, 'VALIDATION_FAILED'), UNAVAILABLE],
-    // A visitor can send `x-action-forwarded`: never reported.
-    [{ kind: 'refused', reason: 'action_forwarded' }, UNAVAILABLE],
+    ['429 AUTH_BUSY', apiError(429, 'AUTH_BUSY', 2), UNAVAILABLE],
+    ['503 envelope', apiError(503, 'SERVICE_UNAVAILABLE'), UNAVAILABLE],
     [
+      '502 page',
+      failedWith({ kind: 'invalid_response', status: 502 }),
+      UNAVAILABLE,
+    ],
+    ['timeout', failedWith({ kind: 'timeout' }), UNAVAILABLE],
+    ['network', failedWith({ kind: 'network' }), UNAVAILABLE],
+    ['400 VALIDATION_FAILED', apiError(400, 'VALIDATION_FAILED'), UNAVAILABLE],
+    [
+      'a preview refusal',
+      { kind: 'refused', reason: 'preview_deployment' },
+      { kind: 'off_on_preview' },
+    ],
+    // A visitor can send `x-action-forwarded`: never reported.
+    [
+      'action_forwarded',
+      { kind: 'refused', reason: 'action_forwarded' },
+      UNAVAILABLE,
+    ],
+    [
+      '403 INTERNAL_KEY_REQUIRED',
       apiError(403, 'INTERNAL_KEY_REQUIRED'),
       UNAVAILABLE,
       'internal_key_refused',
     ],
     [
+      'a 200 with a body',
       failedWith({ kind: 'invalid_response', status: 200 }),
       UNAVAILABLE,
       'invalid_response',
     ],
     // M3: a 429 without the envelope has no Retry-After to trust.
     [
+      'a 429 without the envelope',
       failedWith({ kind: 'invalid_response', status: 429 }),
       UNAVAILABLE,
       'invalid_response',
     ],
-    [CLIENT_IP_UNKNOWN, UNAVAILABLE],
-  ] satisfies [CheckCall, object, string?][])(
-    'answers %j with %o and 0 writes, reporting fault %s',
-    async (callResult, state, fault?: string) => {
+    ['client_ip_unknown', CLIENT_IP_UNKNOWN, UNAVAILABLE],
+  ] satisfies [string, CheckCall, object, string?][])(
+    'answers %s with the state in its row, 0 writes and its fault report if any',
+    async (_, callResult, state, fault?: string) => {
       mocks.credentialCall.mockResolvedValue(callResult);
       const answer = await openPasswordResetLinkAction(TOKEN);
 
@@ -249,6 +275,7 @@ describe('openPasswordResetLinkAction', () => {
     await expect(openPasswordResetLinkAction(TOKEN)).rejects.toBe(
       configurationError,
     );
+    expect(mocks.credentialCall).toHaveBeenCalledTimes(1);
     expectWrites([]);
   });
 

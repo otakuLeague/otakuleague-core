@@ -25,6 +25,9 @@ export const FRAME_DENY_RULE: HeaderRule = {
  * handle (it reads `closed`), so it cannot load the link again and again without a new gesture,
  * each load spending the IP's `password-reset-token` counter that confirm shares. Nothing on these
  * pages opens a popup or reads `opener`. Only a real browser proves the effect (gate a exit check).
+ * The policy belongs to the document, so it stays through client-side navigations away from the
+ * reset page: a popup flow opened later from that document (such as OTA-179's Google sign-in) has
+ * no opener link until a full document load.
  */
 export const RESET_LINK_OPENER_RULE: HeaderRule = {
   source: `${PASSWORD_RESET_LINK.path}/:path*`,

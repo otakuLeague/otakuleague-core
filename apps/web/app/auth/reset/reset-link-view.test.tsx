@@ -44,7 +44,8 @@ const SCREENS: readonly {
     state: { kind: 'unavailable' },
     tone: 'wait',
     heading: "We couldn't open your link",
-    sentence: 'Nothing was used up. Open the link from your email again.',
+    sentence:
+      'Your link was not used up. Wait a minute, then open the link from your email again.',
   },
   {
     state: { kind: 'failed' },
