@@ -53,7 +53,7 @@ export class PasswordResetController {
   })
   @ApiAcceptedResponse({
     description:
-      'Always `{}`: a confirmed account gets a reset link valid one hour (its older link stops working); any other address, or a closed sender, gets nothing, and the answer never says which.',
+      'Always `{}`: a confirmed account gets a reset link valid one hour (its older link stops working), unless it has an unused link under 15 minutes old, which is kept and nothing is sent; any other address, or a closed sender, gets nothing, and the answer never says which.',
     schema: { type: 'object', properties: {}, additionalProperties: false },
   })
   @ApiBadRequestResponse({

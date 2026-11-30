@@ -42,8 +42,9 @@ export interface PasswordResetRequestAttempt {
 }
 
 /**
- * One `accepted` for a confirmed, unknown, unconfirmed and stale address and for a closed sender
- * (ADR 0021 P1): no `closed` kind, so the caller cannot tell whether a mail left.
+ * One `accepted` for a confirmed, cooled (unused link under 15 min old), unknown, unconfirmed and
+ * stale address and for a closed sender (ADR 0021 P1): no `closed` or `cooled` kind, so the caller
+ * cannot tell whether a mail left.
  */
 export type PasswordResetRequestOutcome =
   | { readonly kind: 'accepted' }
@@ -141,7 +142,8 @@ export class PasswordResetService {
       ).toISOString(),
     };
     const email = normaliseIdentifier(attempt.email);
-    // Drawn whatever the address: the silent cases cost what the known one costs, bar one upsert.
+    // Drawn whatever the address, so drawing it is no oracle. The database work still differs: an
+    // unknown address skips the cooldown read and the upsert, a cooled one the upsert (ADR 0021 P1).
     const token = this.random.bytes(AUTH_TOKEN_BYTES).toString('base64url');
     const userId = await this.issueResetToken(
       email,
