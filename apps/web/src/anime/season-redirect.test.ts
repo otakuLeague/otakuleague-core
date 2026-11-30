@@ -6,7 +6,7 @@ import { animeFixture } from './fixtures';
 import { seasonRedirect } from './season-redirect';
 
 const call = vi.fn<() => Promise<ApiResult<AnimeDetails>>>();
-vi.mock('../api/client', () => ({ apiClient: () => ({ call }) }));
+vi.mock('../api/server-client', () => ({ apiClient: () => ({ call }) }));
 // headers() needs a request; the IP itself is checked in data.test.ts.
 vi.mock('../api/client-ip', () => ({
   readClientIp: () => Promise.resolve('203.0.113.7'),

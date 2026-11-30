@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import type { AnimeSlugResolution } from '@otakuleague/shared-types';
 import type { NextRequest, ProxyConfig } from 'next/server';
-import { apiClient } from './src/api/client';
+import { apiClient } from './src/api/server-client';
 import { createSlugProxy } from './src/anime/slug-proxy';
 import {
   ACTION_THROTTLE_MIN_SECRET_BYTES,
