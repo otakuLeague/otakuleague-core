@@ -34,6 +34,10 @@ const NOTICE: AuthEmail = {
   kind: 'sign_up_notice',
   to: normaliseIdentifier(ADDRESS),
 };
+const CHANGED: AuthEmail = {
+  kind: 'password_changed',
+  to: normaliseIdentifier(ADDRESS),
+};
 
 /** What the fake server writes back to one command line, in chunks; empty means silence. */
 type ReplyScript = (command: string) => readonly string[];
@@ -233,6 +237,26 @@ describe('LoopbackSmtpEmailSender', () => {
       'If you did not ask for this, ignore this email: your password has not changed.',
     ]);
     expect(smtp.dataLines.join('\n')).not.toContain('/auth/verify');
+  });
+
+  it('tells the owner the password was changed, exact, with no link, token or path', async () => {
+    const smtp = await startFakeSmtp();
+
+    await senderFor(smtp.port).send(CHANGED);
+
+    expect(smtp.dataLines.slice(2, 3)).toEqual([
+      'Subject: Your OtakuLeague password was changed',
+    ]);
+    expect(smtp.dataLines.slice(9)).toEqual([
+      'The password of your OtakuLeague account was just changed with a reset link sent to this address. Every device was signed out.',
+      '',
+      'If this was you, sign in with your new password: there is nothing else to do.',
+      'If it was not you, someone else can read this mailbox: change your email password first, then ask for a new reset link from the sign-in page.',
+    ]);
+    const message = smtp.dataLines.join('\n');
+    for (const forbidden of ['http', 'token', '/auth/']) {
+      expect(message).not.toContain(forbidden);
+    }
   });
 
   it('reads multi-line replies, and replies split across reads', async () => {

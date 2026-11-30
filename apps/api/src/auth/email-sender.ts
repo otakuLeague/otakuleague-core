@@ -21,7 +21,12 @@ export type AuthEmail =
       readonly kind: 'password_reset';
       readonly to: NormalisedIdentifier;
       readonly token: string;
-    };
+    }
+  /**
+   * After every committed reset confirm (ADR 0021 gate b), to the account's stored address: a
+   * mailbox reader who took the account cannot do it silently. No token, link, username, IP or time.
+   */
+  | { readonly kind: 'password_changed'; readonly to: NormalisedIdentifier };
 
 /** Where auth mail leaves the API. A provider adapter (the email slice) is the only caller of its API. */
 export abstract class EmailSender {
@@ -49,7 +54,11 @@ export class ConsoleEmailSender extends EmailSender {
   }
 }
 
-/** No provider: sign-up stays closed (403 SIGN_UP_CLOSED). Never called; refuses if it ever is. */
+/**
+ * No provider: sign-up stays closed (403 SIGN_UP_CLOSED) and a reset request writes no token.
+ * Reached one way only: a reset confirm whose link was mailed before a restart closed the sender
+ * sends `password_changed` here without asking canSend(); it refuses, one warning in the dispatcher.
+ */
 export class ClosedEmailSender extends EmailSender {
   canSend(): boolean {
     return false;

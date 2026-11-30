@@ -28,6 +28,7 @@ const HMAC_KEY = createSecretKey(Buffer.alloc(32, 1));
 const NOW = new Date('2026-11-29T12:00:00.000Z');
 const TOKEN = 'fake-reset-token-'.padEnd(43, 'A');
 const USER_ID = '00000000-0000-4000-a000-000000000001';
+const MEMBER_EMAIL = 'member1@example.test';
 const NEW_PASSWORD = 'fake new password 1';
 const NEW_HASH = '$argon2id$fake-new-hash';
 
@@ -47,23 +48,36 @@ function setup(options: {
     () => options.read?.() ?? Promise.resolve([{ userId: USER_ID }]),
   );
   const [userRows, tokenRows] = options.writes ?? [1, 1];
+  // The user update returns the stored address of each row it changed.
+  const userUpdate = vi.fn<(...sql: Sql) => Promise<{ email: string }[]>>(
+    () =>
+      Promise.resolve(
+        Array.from({ length: userRows }, () => ({ email: MEMBER_EMAIL })),
+      ),
+  );
   const executeRaw = vi
     .fn<(...sql: Sql) => Promise<number>>()
-    .mockResolvedValueOnce(userRows)
     .mockResolvedValueOnce(tokenRows);
-  const tx = { $executeRaw: executeRaw };
-  // Like Prisma: a throw inside the work rejects the transaction (and rolls it back).
+  const tx = { $queryRaw: userUpdate, $executeRaw: executeRaw };
+  const commit = vi.fn();
+  // Like Prisma: a throw inside the work rejects the transaction (and rolls it back); the commit
+  // runs once the work resolved.
   const transaction = vi.fn<
     (
-      work: (client: typeof tx) => Promise<void>,
+      work: (client: typeof tx) => Promise<unknown>,
       options?: object,
-    ) => Promise<void>
-  >((work) => work(tx));
+    ) => Promise<unknown>
+  >(async (work) => {
+    const committed = await work(tx);
+    commit();
+    return committed;
+  });
   const hash = vi.fn(options.hash ?? (() => Promise.resolve(NEW_HASH)));
   const revokeAll = vi.fn<(userId: string, tx: unknown) => Promise<void>>(() =>
     Promise.resolve(),
   );
-  // No mail dispatcher and no Random: a mail or a drawn token would throw here.
+  // `dispatch` only: confirm must never ask canSend() (gate b). No Random: a drawn token throws.
+  const dispatch = vi.fn<AuthEmailDispatcher['dispatch']>();
   const service = new PasswordResetService(
     {
       $queryRaw: queryRaw,
@@ -71,7 +85,7 @@ function setup(options: {
     } as unknown as PrismaService,
     { check } as unknown as AuthRateLimiter,
     { hmacKey: () => HMAC_KEY },
-    {} as AuthEmailDispatcher,
+    { dispatch } as unknown as AuthEmailDispatcher,
     { hash } as unknown as PasswordHasher,
     { revokeAll } as unknown as SessionService,
     { now: () => NOW },
@@ -83,8 +97,11 @@ function setup(options: {
     queryRaw,
     hash,
     transaction,
+    commit,
+    userUpdate,
     executeRaw,
     revokeAll,
+    dispatch,
     tx,
   };
 }
@@ -240,9 +257,10 @@ describe('PasswordResetService.checkToken', () => {
 describe('PasswordResetService.confirmReset (ADR 0021 Decision 3)', () => {
   const attempt = { token: TOKEN, newPassword: NEW_PASSWORD, ip: IP };
 
-  it('counts the IP, reads at the instant, hashes once, then user, token and sessions in one READ COMMITTED transaction', async () => {
+  it('counts the IP, reads at the instant, hashes once, then user, token and sessions in one READ COMMITTED transaction, then mails password_changed', async () => {
     const mocks = setup({});
     const { service, check, queryRaw, hash, transaction, executeRaw } = mocks;
+    const { userUpdate, dispatch } = mocks;
 
     await expect(service.confirmReset(attempt)).resolves.toEqual({
       kind: 'password_changed',
@@ -260,9 +278,14 @@ describe('PasswordResetService.confirmReset (ADR 0021 Decision 3)', () => {
     expect(transaction.mock.calls[0]?.[1]).toEqual({
       isolationLevel: 'ReadCommitted',
     });
-    const [user, token] = executeRaw.mock.calls;
+    expect(userUpdate).toHaveBeenCalledOnce();
+    expect(executeRaw).toHaveBeenCalledOnce();
+    const [user] = userUpdate.mock.calls;
+    const [token] = executeRaw.mock.calls;
     expect(user?.slice(1)).toEqual([NEW_HASH, at, USER_ID]);
+    expect(textOf(user)).toContain('UPDATE app_user SET password_hash');
     expect(textOf(user)).toContain('email_verified_at IS NOT NULL');
+    expect(textOf(user)).toContain('RETURNING email');
     expect(textOf(user)).not.toMatch(/email_verified_at =|session_epoch/);
     expect(token?.slice(1)).toEqual([at, hashAuthToken(TOKEN), USER_ID, at]);
     for (const clause of [
@@ -273,22 +296,27 @@ describe('PasswordResetService.confirmReset (ADR 0021 Decision 3)', () => {
       expect(textOf(token)).toContain(clause);
     }
     expect(mocks.revokeAll).toHaveBeenCalledExactlyOnceWith(USER_ID, mocks.tx);
+    expect(dispatch).toHaveBeenCalledExactlyOnceWith(
+      { kind: 'password_changed', to: MEMBER_EMAIL },
+      USER_ID,
+    );
+    // The mail only once the work resolved and the transaction committed.
     const order = [
       check,
       queryRaw,
       hash,
       transaction,
+      userUpdate,
       executeRaw,
       mocks.revokeAll,
+      mocks.commit,
+      dispatch,
     ].map((mock) => mock.mock.invocationCallOrder[0] ?? 0);
     expect(order).toEqual([...order].sort((a, b) => a - b));
-    expect(executeRaw.mock.invocationCallOrder[1]).toBeLessThan(
-      mocks.revokeAll.mock.invocationCallOrder[0] ?? 0,
-    );
   });
 
-  it('answers token_invalid to a dead token with no hash and no transaction (P4)', async () => {
-    const { service, hash, transaction } = setup({
+  it('answers token_invalid to a dead token with no hash, no transaction and no mail (P4)', async () => {
+    const { service, hash, transaction, dispatch } = setup({
       read: () => Promise.resolve([]),
     });
 
@@ -297,10 +325,11 @@ describe('PasswordResetService.confirmReset (ADR 0021 Decision 3)', () => {
     });
     expect(hash).not.toHaveBeenCalled();
     expect(transaction).not.toHaveBeenCalled();
+    expect(dispatch).not.toHaveBeenCalled();
   });
 
-  it('answers rate_limited before any read or hash', async () => {
-    const { service, queryRaw, hash } = setup({
+  it('answers rate_limited before any read or hash, with no mail', async () => {
+    const { service, queryRaw, hash, dispatch } = setup({
       check: () => Promise.resolve({ kind: 'limited', retryAfterSeconds: 42 }),
     });
 
@@ -310,43 +339,54 @@ describe('PasswordResetService.confirmReset (ADR 0021 Decision 3)', () => {
     });
     expect(queryRaw).not.toHaveBeenCalled();
     expect(hash).not.toHaveBeenCalled();
+    expect(dispatch).not.toHaveBeenCalled();
   });
 
-  it('propagates AUTH_BUSY from the hasher with nothing spent: no transaction', async () => {
+  it('propagates AUTH_BUSY from the hasher with nothing spent: no transaction, no mail', async () => {
     const busy = new ApiException(
       HttpStatus.TOO_MANY_REQUESTS,
       { code: AUTH_BUSY, message: 'fake busy' },
       { retryAfterSeconds: 1 },
     );
-    const { service, transaction } = setup({
+    const { service, transaction, dispatch } = setup({
       hash: () => Promise.reject(busy),
     });
 
     await expect(service.confirmReset(attempt)).rejects.toBe(busy);
     expect(transaction).not.toHaveBeenCalled();
+    expect(dispatch).not.toHaveBeenCalled();
   });
 
   it.each<[string, [number, number], number]>([
-    ['no confirmed user (Decision 7 gate)', [0, 1], 1],
-    ['a token spent or replaced since the read', [1, 0], 2],
+    ['no confirmed user (Decision 7 gate)', [0, 1], 0],
+    ['a token spent or replaced since the read', [1, 0], 1],
   ])(
-    'rolls back and answers token_invalid when the transaction finds %s: no revocation',
-    async (_, writes, statements) => {
-      const { service, executeRaw, revokeAll } = setup({ writes });
+    'rolls back and answers token_invalid when the transaction finds %s: no revocation, no mail',
+    async (_, writes, consumes) => {
+      const mocks = setup({ writes });
+      const { service, userUpdate, executeRaw, revokeAll, dispatch } = mocks;
 
       await expect(service.confirmReset(attempt)).resolves.toEqual({
         kind: 'token_invalid',
       });
-      expect(executeRaw).toHaveBeenCalledTimes(statements);
+      expect(userUpdate).toHaveBeenCalledOnce();
+      expect(executeRaw).toHaveBeenCalledTimes(consumes);
       expect(revokeAll).not.toHaveBeenCalled();
+      expect(mocks.commit).not.toHaveBeenCalled();
+      expect(dispatch).not.toHaveBeenCalled();
     },
   );
 
-  it('propagates a database error from the transaction unchanged: never password_changed', async () => {
+  it('propagates a database error at COMMIT unchanged, after all three statements ran: never password_changed, no mail', async () => {
     const outage = new Error('fake database outage');
-    const { service, transaction } = setup({});
-    transaction.mockRejectedValueOnce(outage);
+    const { service, transaction, revokeAll, dispatch, tx } = setup({});
+    transaction.mockImplementationOnce(async (work) => {
+      await work(tx);
+      throw outage;
+    });
 
     await expect(service.confirmReset(attempt)).rejects.toBe(outage);
+    expect(revokeAll).toHaveBeenCalledOnce();
+    expect(dispatch).not.toHaveBeenCalled();
   });
 });
