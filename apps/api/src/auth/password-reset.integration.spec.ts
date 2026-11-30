@@ -18,11 +18,20 @@ import { Clock } from '../common/clock-and-random.module';
 import { InternalKeySettings } from '../common/internal-key.guard';
 import { Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
-import { createTestApp, SequentialRandom } from '../testing/test-app';
+import {
+  createTestApp,
+  FixedClock,
+  SequentialRandom,
+} from '../testing/test-app';
 import { truncateAllTables } from '../testing/test-database';
 import { Argon2id, type Argon2idInput } from './argon2id';
+import { AuthCleanupService } from './auth-cleanup.service';
 import { AuthEmailDispatcher } from './auth-email-dispatcher';
-import { clientIpKey, perIpHits } from './auth-rate-limit-rules';
+import {
+  clientIpKey,
+  type PerIpRoute,
+  perIpHits,
+} from './auth-rate-limit-rules';
 import { AuthSecrets } from './auth-secrets';
 import { type AuthEmail, EmailSender } from './email-sender';
 import { PasswordHasher } from './password-hasher';
@@ -155,6 +164,12 @@ describe('POST /auth/password-reset (ADR 0021)', () => {
       .set(headers)
       .send(body);
 
+  const resetConfirm = (body: object, headers: Record<string, string> = WEB) =>
+    request(app.getHttpServer())
+      .post('/auth/password-reset/confirm')
+      .set(headers)
+      .send(body);
+
   /** Everything a caller sees, minus the per-request date and request id. */
   const answer = (response: request.Response) => ({
     status: response.status,
@@ -218,6 +233,7 @@ describe('POST /auth/password-reset (ADR 0021)', () => {
     row: {
       readonly purpose: 'EMAIL_VERIFICATION' | 'PASSWORD_RESET';
       readonly usedAt?: Date;
+      readonly createdAt?: Date;
     },
   ): Promise<void> {
     await prisma.authToken.create({
@@ -225,7 +241,7 @@ describe('POST /auth/password-reset (ADR 0021)', () => {
         tokenHash: hashAuthToken(token),
         purpose: row.purpose,
         userId,
-        createdAt: at(-HOUR),
+        createdAt: row.createdAt ?? at(-HOUR),
         expiresAt: at(HOUR / 2),
         usedAt: row.usedAt ?? null,
       },
@@ -237,19 +253,18 @@ describe('POST /auth/password-reset (ADR 0021)', () => {
     return lastResetToken();
   }
 
-  /** The counter check and confirm share for IP, so a test sees exactly what they wrote. */
-  async function tokenCounter() {
+  /** A route's counter for IP, so a test sees exactly what that route wrote. */
+  async function ipCounter(route: PerIpRoute) {
     const ip = clientIpKey(visitorKeyFromClientIp(IP));
     if (ip === null) throw new Error(`${IP} is a client IP`);
-    const [hit] = perIpHits(
-      app.get(AuthSecrets).hmacKey(),
-      'password-reset-token',
-      ip,
-    );
+    const [hit] = perIpHits(app.get(AuthSecrets).hmacKey(), route, ip);
     return prisma.authRateLimit.findUnique({
       where: { key: Uint8Array.from(hit.key) },
     });
   }
+
+  /** The counter check and confirm share. */
+  const tokenCounter = () => ipCounter('password-reset-token');
 
   async function snapshot(userId: string) {
     return {
@@ -390,25 +405,27 @@ describe('POST /auth/password-reset (ADR 0021)', () => {
     expect(answer(closed)).toEqual(answer(open));
   });
 
-  it('refuses the 11th request from one IP in an hour with no token written; another IP, then the next hour, get 202', async () => {
+  it('refuses the 11th request from one IP in an hour, cooled ones counted, no token written; another IP, then the next hour, get 202', async () => {
     await seedAccount(1);
     for (let n = 0; n < 10; n += 1) {
       await resetRequest({ email: MEMBER1 }).expect(202, {});
     }
-    const tenth = await lastResetToken();
+    // Gate c: requests 2 to 10 were cooled (no mail, the first link kept), yet each was counted.
+    const first = await lastResetToken();
 
     const refused = await resetRequest({ email: MEMBER1 }).expect(429);
 
     expect(refused.body).toEqual(LIMITED);
     expect(refused.headers['retry-after']).toBe('3600');
     expect(refused.headers['cache-control']).toBe('no-store');
-    expect(await mails()).toHaveLength(10);
+    expect(await mails()).toHaveLength(1);
     expect((await tokenRows()).map((row) => row.tokenHash)).toEqual([
-      hex(hashAuthToken(tenth)),
+      hex(hashAuthToken(first)),
     ]);
     await resetRequest({ email: MEMBER1 }, from(OTHER_IP)).expect(202, {});
     clock.offsetMs = HOUR;
     await resetRequest({ email: MEMBER1 }).expect(202, {});
+    expect(await mails()).toHaveLength(2);
   });
 
   it('caps one IPv6 /48 at 30 an hour across its /64s; another /48 and an IPv4 still get 202', async () => {
@@ -430,7 +447,8 @@ describe('POST /auth/password-reset (ADR 0021)', () => {
 
     expect(refused.body).toEqual(LIMITED);
     expect(refused.headers['retry-after']).toBe('3600');
-    expect(await mails()).toHaveLength(30);
+    // Gate c: one mail; the 29 cooled requests still spent the /48's count.
+    expect(await mails()).toHaveLength(1);
     await resetRequest({ email: MEMBER1 }, from('2001:db8:ab:1::7')).expect(
       202,
       {},
@@ -500,7 +518,7 @@ describe('POST /auth/password-reset (ADR 0021)', () => {
     const userId = await seedAccount(1);
     await resetRequest({ email: MEMBER1 }).expect(202, {});
     const first = await lastResetToken();
-    // Past a 15 min cooldown, so slice 1f keeps this test as it is.
+    // Past the 15 min cooldown (gate c).
     clock.offsetMs = 16 * MINUTE;
 
     await resetRequest({ email: MEMBER1 }).expect(202, {});
@@ -554,6 +572,239 @@ describe('POST /auth/password-reset (ADR 0021)', () => {
     );
     expect(await snapshot(otherId)).toEqual(other);
   });
+
+  describe('cooldown (gate c): an unused token under 15 min old keeps its link', () => {
+    const MEMBER2 = 'member2@example.test';
+    const ask = (): Promise<request.Response> =>
+      resetRequest({ email: MEMBER1 }).then((response) => response);
+
+    /** Until `count` other connections wait on a row lock (copied from the verification spec). */
+    async function waitForLockWaiter(count: number): Promise<void> {
+      for (let attempt = 0; attempt < 300; attempt += 1) {
+        const [row] = await prisma.$queryRaw<{ waiting: number }[]>`
+          SELECT count(*)::int AS waiting FROM pg_stat_activity
+          WHERE datname = current_database() AND wait_event_type = 'Lock'`;
+        if ((row?.waiting ?? 0) >= count) return;
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+      throw new Error(`Fewer than ${count} requests waited on a row lock`);
+    }
+
+    /**
+     * Holds the row `lock` takes and starts each call in turn, each queued on a lock before the
+     * next starts (Postgres grants a row lock to its waiters in that order), then commits. Every
+     * call is settled before this returns (copied from the verification spec's `whileLocked`).
+     */
+    async function whileLocked<const T extends readonly unknown[]>(
+      lock: (tx: Prisma.TransactionClient) => Promise<unknown>,
+      queued: { readonly [K in keyof T]: () => Promise<T[K]> },
+    ): Promise<T> {
+      const started: Promise<unknown>[] = [];
+      try {
+        await prisma.$transaction(
+          async (tx) => {
+            await lock(tx);
+            for (const start of queued) {
+              started.push(start());
+              await waitForLockWaiter(started.length);
+            }
+          },
+          { timeout: 10_000 },
+        );
+      } finally {
+        await Promise.allSettled(started);
+      }
+      return (await Promise.all(started)) as unknown as T;
+    }
+
+    it.each([
+      ['at the same instant', 0],
+      ['1 ms before 15 min', 15 * MINUTE - 1],
+    ])(
+      'swallows a second request %s: an unknown address answer, nothing written or sent, the IP counted, the first link live',
+      async (_, offsetMs) => {
+        const userId = await seedAccount(1);
+        const first = await issuedToken();
+        const before = await snapshot(userId);
+        clock.offsetMs = offsetMs;
+
+        const cooled = await resetRequest({ email: MEMBER1 });
+        const unknown = await resetRequest({ email: 'unknown@example.test' });
+
+        expect(cooled.status).toBe(202);
+        expect(cooled.body).toEqual({});
+        expect(answer(cooled)).toEqual(answer(unknown));
+        expect(await snapshot(userId)).toEqual(before);
+        expect(await mails()).toHaveLength(1);
+        expect(await ipCounter('password-reset-request')).toEqual(
+          expect.objectContaining({ count: 3, windowStart: NOW }),
+        );
+        await resetCheck({ token: first }).expect(204);
+      },
+    );
+
+    it('replaces the token at exactly 15 min: new times, a second mail, the old link dead', async () => {
+      const userId = await seedAccount(1);
+      const first = await issuedToken();
+      clock.offsetMs = 15 * MINUTE;
+
+      const second = await issuedToken();
+
+      expect(await mails()).toHaveLength(2);
+      expect(await tokenRows({ userId })).toEqual([
+        expect.objectContaining({
+          tokenHash: hex(hashAuthToken(second)),
+          createdAt: at(15 * MINUTE),
+          expiresAt: at(15 * MINUTE + HOUR),
+          usedAt: null,
+        }) as unknown,
+      ]);
+      await resetCheck({ token: first }).expect(400, TOKEN_INVALID);
+      await resetCheck({ token: second }).expect(204);
+    });
+
+    it('never cools after a used token: a request at the instant of the reset mails a new live link', async () => {
+      const userId = await seedAccount(1);
+      const first = await issuedToken();
+      await resetConfirm({
+        token: first,
+        newPassword: 'fake new password 5',
+      }).expect(204);
+
+      const second = await issuedToken();
+
+      expect(await mails()).toHaveLength(2);
+      expect(await tokenRows({ userId })).toEqual([
+        expect.objectContaining({
+          tokenHash: hex(hashAuthToken(second)),
+          createdAt: NOW,
+          usedAt: null,
+        }) as unknown,
+      ]);
+      await resetCheck({ token: second }).expect(204);
+    });
+
+    it('replaces an unused token that expired at exactly 1 h', async () => {
+      const userId = await seedAccount(1);
+      await issuedToken();
+      clock.offsetMs = HOUR;
+
+      const second = await issuedToken();
+
+      expect(await mails()).toHaveLength(2);
+      expect(await tokenRows({ userId })).toEqual([
+        expect.objectContaining({
+          tokenHash: hex(hashAuthToken(second)),
+          createdAt: at(HOUR),
+          expiresAt: at(2 * HOUR),
+        }) as unknown,
+      ]);
+    });
+
+    it('cools the account whatever the IP asking', async () => {
+      const userId = await seedAccount(1);
+      await issuedToken();
+      const before = await snapshot(userId);
+
+      await resetRequest({ email: MEMBER1 }, from(OTHER_IP)).expect(202, {});
+
+      expect(await snapshot(userId)).toEqual(before);
+      expect(await mails()).toHaveLength(1);
+    });
+
+    it("cools per account: member1's link never cools member2's request", async () => {
+      await seedAccount(1);
+      const otherId = await seedAccount(2);
+      await issuedToken();
+
+      await resetRequest({ email: MEMBER2 }).expect(202, {});
+
+      expect((await mails()).map((sent) => sent.to)).toEqual([
+        MEMBER1,
+        MEMBER2,
+      ]);
+      expect(await tokenRows({ userId: otherId })).toHaveLength(1);
+    });
+
+    it('cools per purpose: a fresh unused verification token never cools a reset request', async () => {
+      const userId = await seedAccount(1);
+      await seedToken('fake-fresh-verification-token', userId, {
+        purpose: 'EMAIL_VERIFICATION',
+        createdAt: NOW,
+      });
+
+      const token = await issuedToken();
+
+      expect(await mails()).toHaveLength(1);
+      expect(await tokenRows({ userId, purpose: 'PASSWORD_RESET' })).toEqual([
+        expect.objectContaining({
+          tokenHash: hex(hashAuthToken(token)),
+        }) as unknown,
+      ]);
+    });
+
+    it('lets one of five requests queued on the account lock write and mail: five identical 202, one row, the mailed token stored', async () => {
+      const userId = await seedAccount(1);
+
+      const responses = await whileLocked(
+        (tx) => tx.$queryRaw`
+          SELECT id FROM app_user WHERE id = ${userId}::uuid FOR UPDATE`,
+        [ask, ask, ask, ask, ask],
+      );
+
+      expect(responses.map((response) => response.status)).toEqual(
+        Array<number>(5).fill(202),
+      );
+      for (const response of responses) {
+        expect(answer(response)).toEqual(answer(responses[0]));
+      }
+      expect(await mails()).toHaveLength(1);
+      expect((await tokenRows()).map((row) => row.tokenHash)).toEqual([
+        hex(hashAuthToken(await lastResetToken())),
+      ]);
+    });
+
+    it.each(['cleanup', 'request'] as const)(
+      'races the expired-token cleanup at 1 h, %s first (forced by a held token row lock): no 5xx, one live token',
+      async (first) => {
+        const userId = await seedAccount(1);
+        await issuedToken();
+        clock.offsetMs = HOUR;
+        const sweep = (): Promise<number> =>
+          new AuthCleanupService(
+            prisma,
+            new FixedClock(at(HOUR)),
+          ).removeExpiredTokens();
+        const lockToken = (tx: Prisma.TransactionClient) => tx.$queryRaw`
+          SELECT token_hash FROM auth_token
+          WHERE user_id = ${userId}::uuid AND purpose = 'PASSWORD_RESET'::auth_token_purpose
+          FOR UPDATE`;
+
+        const [removed, response] =
+          first === 'cleanup'
+            ? await whileLocked(lockToken, [sweep, ask])
+            : await whileLocked(lockToken, [ask, sweep]).then(
+                ([asked, swept]) => [swept, asked] as const,
+              );
+
+        expect(response.status).toBe(202);
+        // Cleanup first deletes the expired row, then the request inserts; request first
+        // replaces it, so the cleanup's re-check finds a live row and deletes nothing.
+        expect(removed).toBe(first === 'cleanup' ? 1 : 0);
+        const token = await lastResetToken();
+        expect(await mails()).toHaveLength(2);
+        expect(await tokenRows()).toEqual([
+          expect.objectContaining({
+            tokenHash: hex(hashAuthToken(token)),
+            createdAt: at(HOUR),
+            expiresAt: at(2 * HOUR),
+          }) as unknown,
+        ]);
+        await resetCheck({ token }).expect(204);
+      },
+    );
+  });
+
   describe('check (Decision 2): reads the token, never spends it', () => {
     type SeededToken = Parameters<typeof seedToken>[2];
     const RESET: SeededToken = { purpose: 'PASSWORD_RESET' };
@@ -736,14 +987,6 @@ describe('POST /auth/password-reset (ADR 0021)', () => {
     const UNAUTHORIZED = {
       error: { code: 'UNAUTHORIZED', message: SESSION_REQUIRED_MESSAGE },
     };
-    const resetConfirm = (
-      body: object,
-      headers: Record<string, string> = WEB,
-    ) =>
-      request(app.getHttpServer())
-        .post('/auth/password-reset/confirm')
-        .set(headers)
-        .send(body);
     const signIn = (password: string) =>
       request(app.getHttpServer())
         .post('/auth/sign-in')
