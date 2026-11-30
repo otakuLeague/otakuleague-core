@@ -12,6 +12,7 @@ export type ClientIpRoute =
   | 'email-confirm'
   | 'email-resend'
   | 'reset-check'
+  | 'reset-confirm'
   | 'action-throttle';
 
 /** One report per server instance every 10 minutes: a broken header refuses every visitor at once. */
@@ -69,6 +70,7 @@ export type AuthCallRoute =
   | 'email-confirm'
   | 'email-resend'
   | 'reset-check'
+  | 'reset-confirm'
   | 'sign-out'
   | 'me';
 
