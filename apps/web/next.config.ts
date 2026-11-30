@@ -70,10 +70,10 @@ const nextConfig: NextConfig = {
     Promise.resolve([...robotsHeaders(SEARCH_INDEXING), FRAME_DENY_RULE]),
   redirects: () => Promise.resolve([...LEGACY_AUTH_REDIRECTS]),
   // Keeps Server Action arguments (could include credentials) out of the dev log, and the mailed
-  // link's URL, whose query holds the token (OTA-139, ADR 0015 Addendum 1f-vi).
+  // links' URLs: the verification query holds its token, a reset query may (ADR 0021 Addendum 1h).
   logging: {
     serverFunctions: false,
-    incomingRequests: { ignore: [/^\/auth\/verify/] },
+    incomingRequests: { ignore: [/^\/auth\/verify/, /^\/auth\/reset/] },
   },
   // Inlined into the server and browser bundles at build time: the browser cannot read env vars.
   env: {
