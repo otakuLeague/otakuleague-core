@@ -5,7 +5,10 @@ import { parseEnv } from 'node:util';
 import { withSentryConfig } from '@sentry/nextjs/config';
 import type { NextConfig } from 'next';
 import { checkInternalApiKeyConfig } from './src/api/config';
-import { FRAME_DENY_RULE } from './src/auth/frame-headers';
+import {
+  FRAME_DENY_RULE,
+  RESET_LINK_OPENER_RULE,
+} from './src/auth/frame-headers';
 import { LEGACY_AUTH_REDIRECTS } from './src/auth/legacy-auth-redirects';
 import { robotsHeaders, SEARCH_INDEXING } from './src/seo/indexing';
 
@@ -67,7 +70,11 @@ const nextConfig: NextConfig = {
   // endpoint (GHSA-2464-fhr4-w9xw, OTA-131) stays unused. Also skips next/image's host check.
   images: { unoptimized: true },
   headers: () =>
-    Promise.resolve([...robotsHeaders(SEARCH_INDEXING), FRAME_DENY_RULE]),
+    Promise.resolve([
+      ...robotsHeaders(SEARCH_INDEXING),
+      FRAME_DENY_RULE,
+      RESET_LINK_OPENER_RULE,
+    ]),
   redirects: () => Promise.resolve([...LEGACY_AUTH_REDIRECTS]),
   // Keeps Server Action arguments (could include credentials) out of the dev log, and the mailed
   // links' URLs: the verification query holds its token, a reset query may (ADR 0021 Addendum 1h).

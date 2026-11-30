@@ -278,6 +278,20 @@ describe('call', () => {
     ).toEqual({ ok: true, data: undefined });
   });
 
+  // A success carries no status, so a caller cannot tell this from a 204 (ADR 0021 Addendum 1j, M2).
+  it('returns ok with undefined data for an empty 205 body', async () => {
+    const resetContentFetch: FetchFunction = () =>
+      Promise.resolve(new Response(null, { status: 205 }));
+    const client = createApiClient({
+      baseUrl: BASE_URL,
+      fetch: resetContentFetch,
+    });
+
+    expect(
+      await client.call('/auth/password-reset/check', { method: 'POST' }),
+    ).toEqual({ ok: true, data: undefined });
+  });
+
   it('uses the client default timeout when the call sets none', async () => {
     const client = createApiClient({
       baseUrl: BASE_URL,
