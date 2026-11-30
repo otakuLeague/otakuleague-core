@@ -1,6 +1,6 @@
 import { PASSWORD_RESET_LINK } from '@otakuleague/shared-types';
 import { act, cleanup, render } from '@testing-library/react';
-import { Activity, StrictMode } from 'react';
+import { Activity, StrictMode, type ReactNode } from 'react';
 import { renderToString } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ACTION_THROTTLED_TEXT } from './action-throttle-text';
@@ -41,8 +41,18 @@ function Probe() {
   return <output>{JSON.stringify(useResetLink())}</output>;
 }
 
-const shown = (): ResetLinkState =>
-  JSON.parse(document.querySelector('output')?.textContent ?? 'null');
+const shown = () =>
+  JSON.parse(
+    document.querySelector('output')?.textContent ?? 'null',
+  ) as ResetLinkState;
+
+/** Runs `step` in an awaited `act`, so the action's answer lands before the next check. */
+const settled = (step: () => void) =>
+  act(() => {
+    step();
+    return Promise.resolve();
+  });
+const strict = (ui: ReactNode) => <StrictMode>{ui}</StrictMode>;
 
 const expectTokenNowhere = () => {
   expect(document.documentElement.outerHTML).not.toContain(TOKEN);
@@ -67,17 +77,13 @@ describe('useResetLink', () => {
     let answer: (state: OpenResetLinkState) => void = () => undefined;
     action.mockReturnValue(new Promise((resolve) => (answer = resolve)));
 
-    render(
-      <StrictMode>
-        <Probe />
-      </StrictMode>,
-    );
+    render(strict(<Probe />));
 
     expect(shown()).toEqual({ kind: 'opening' });
     expect(takes).toHaveBeenCalledTimes(1);
     expect(action.mock.calls).toEqual([[TOKEN]]);
     expectTokenNowhere();
-    await act(async () => answer({ kind: 'ready' }));
+    await settled(() => answer({ kind: 'ready' }));
     expect(shown()).toEqual({ kind: 'ready' });
     expect(action).toHaveBeenCalledTimes(1);
     expectTokenNowhere();
@@ -94,13 +100,7 @@ describe('useResetLink', () => {
     ['a token in the query', `?${tokenParam}=${TOKEN}`, { kind: 'dead' }],
   ])('shows %s as %o with 0 POSTs', async (_, rest, state) => {
     openLink(rest);
-    await act(async () => {
-      render(
-        <StrictMode>
-          <Probe />
-        </StrictMode>,
-      );
-    });
+    await settled(() => render(strict(<Probe />)));
 
     expect(shown()).toEqual(state);
     expect(takes).toHaveBeenCalledTimes(1);
@@ -112,9 +112,7 @@ describe('useResetLink', () => {
     async (kind) => {
       openLink(`#${tokenParam}=${TOKEN}`);
       action.mockResolvedValue({ kind });
-      await act(async () => {
-        render(<Probe />);
-      });
+      await settled(() => render(<Probe />));
 
       expect(shown()).toEqual({ kind });
     },
@@ -133,13 +131,7 @@ describe('useResetLink', () => {
       ).map((method) => vi.spyOn(console, method));
       openLink(`#${tokenParam}=${TOKEN}`);
       action.mockRejectedValue(thrown);
-      await act(async () => {
-        render(
-          <StrictMode>
-            <Probe />
-          </StrictMode>,
-        );
-      });
+      await settled(() => render(strict(<Probe />)));
 
       expect(shown()).toEqual({ kind });
       expect(action).toHaveBeenCalledTimes(1);
@@ -156,7 +148,7 @@ describe('useResetLink', () => {
       </Activity>
     );
     const { rerender, unmount } = render(view('visible'));
-    await act(async () => {
+    await settled(() => {
       rerender(view('visible'));
       rerender(view('hidden'));
       rerender(view('visible'));
@@ -165,9 +157,7 @@ describe('useResetLink', () => {
     expect(shown()).toEqual({ kind: 'ready' });
     expect([takes.mock.calls.length, action.mock.calls.length]).toEqual([1, 1]);
     unmount();
-    await act(async () => {
-      render(<Probe />);
-    });
+    await settled(() => render(<Probe />));
     expect(shown()).toEqual({ kind: 'absent' });
     expect([takes.mock.calls.length, action.mock.calls.length]).toEqual([2, 1]);
   });
