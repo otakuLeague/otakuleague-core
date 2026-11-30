@@ -166,7 +166,7 @@ describe('email link landing pages', () => {
     },
   );
 
-  it('the screen imports only next/link, the focus heading and its css', () => {
+  it('the screen imports only next/link, React types, the focus heading and its css', () => {
     const file = path.join(APP_DIR, 'auth/verify/email-link-screen.tsx');
 
     expect(importsOf(file).sort()).toEqual(
@@ -174,6 +174,7 @@ describe('email link landing pages', () => {
         '../../../src/auth/focus-heading',
         '../../styles/auth.css',
         'next/link',
+        'type:react',
       ].sort(),
     );
     expect(readFileSync(file, 'utf8')).not.toMatch(
@@ -205,7 +206,9 @@ describe('the password page (decision 9)', () => {
       screen.getByRole('button', { name: 'Confirm my email' }).closest('form'),
     ).toBe(page.querySelector('form'));
     expect(
-      screen.getAllByRole('link').map((l) => [l.textContent, l.getAttribute('href')]),
+      screen
+        .getAllByRole('link')
+        .map((l) => [l.textContent, l.getAttribute('href')]),
     ).toEqual([['Back to sign in', '/auth']]);
   });
 
@@ -214,7 +217,10 @@ describe('the password page (decision 9)', () => {
     (vercelEnv) => {
       const page = renderPage(vercelEnv);
 
-      expect(screen.getByRole('heading', { level: 1 }).nextElementSibling?.textContent).toBe(
+      expect(
+        screen.getByRole('heading', { level: 1 }).nextElementSibling
+          ?.textContent,
+      ).toBe(
         'Email confirmation is off on preview deployments' +
           'Use the live site to confirm your email.',
       );

@@ -1,4 +1,4 @@
-import { PASSWORD_RESET_LINK } from '@otakuleague/shared-types';
+import { isSessionToken, PASSWORD_RESET_LINK } from '@otakuleague/shared-types';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 const ORIGIN = 'https://otakuleague.test';
@@ -163,6 +163,79 @@ describe('captureResetLinkFragment (ADR 0021 Addendum 1h)', () => {
     fire('hashchange');
 
     expect(win.location.reload).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['an encoded token key', `#token%3D${TOKEN}`],
+    ['a bare token', `#${TOKEN}`],
+    ['another key', `#x=${TOKEN}`],
+    ['a 44-character run', `#${TOKEN}A`],
+  ])(
+    'reloads once when a late hash holds a token-shaped run (%s, Addendum 1j J4)',
+    async (_case, hash) => {
+      const gate = await freshGate();
+      const { win, fire } = fakeWindow(path);
+      gate.captureResetLinkFragment(win);
+
+      win.location.hash = hash;
+      fire('hashchange');
+
+      expect(win.location.reload).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it.each([
+    ['a 42-character run', path, `#${TOKEN.slice(1)}`],
+    ['an anchor', path, '#main'],
+    ['an empty hash', path, ''],
+    ['the sign-in page', '/auth', `#${TOKEN}`],
+    ['another page', '/faq', `#${TOKEN}`],
+    ['the page below the link', `${path}/password`, `#${TOKEN}`],
+  ])('never reloads for %s', async (_case, pathname, hash) => {
+    const gate = await freshGate();
+    const { win, fire } = fakeWindow(pathname);
+    gate.captureResetLinkFragment(win);
+
+    win.location.hash = hash;
+    fire('hashchange');
+
+    expect(win.location.reload).not.toHaveBeenCalled();
+  });
+
+  // The run is the token's shape: a change to `isSessionToken` (length or alphabet) fails here.
+  it('reloads for a run of every character isSessionToken accepts, at its length, and for no other', async () => {
+    const gate = await freshGate();
+    const lateHashReloads = (hash: string) => {
+      const { win, fire } = fakeWindow(path);
+      gate.captureResetLinkFragment(win);
+      win.location.hash = hash;
+      fire('hashchange');
+      return win.location.reload.mock.calls.length === 1;
+    };
+    const tokenLength = TOKEN.length;
+    const visibleAscii = Array.from({ length: 94 }, (_, code) =>
+      String.fromCharCode(code + 33),
+    );
+
+    expect(isSessionToken(TOKEN)).toBe(true);
+    expect(
+      [tokenLength - 1, tokenLength + 1].map((length) =>
+        isSessionToken('A'.repeat(length)),
+      ),
+    ).toEqual([false, false]);
+    expect(lateHashReloads(`#${'A'.repeat(tokenLength - 1)}`)).toBe(false);
+    expect(
+      visibleAscii.filter(
+        (character) =>
+          lateHashReloads(`#${character.repeat(tokenLength)}`) !==
+          isSessionToken(character.repeat(tokenLength)),
+      ),
+    ).toEqual([]);
+    expect(
+      visibleAscii.filter((character) =>
+        isSessionToken(character.repeat(tokenLength)),
+      ),
+    ).toHaveLength(64);
   });
 
   it('does nothing on import, even with no window', async () => {

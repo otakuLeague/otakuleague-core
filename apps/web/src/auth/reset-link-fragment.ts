@@ -27,6 +27,8 @@ export interface ResetLinkWindow {
 
 const ABSENT: ResetLinkFragment = { kind: 'absent' };
 const { path, tokenParam } = PASSWORD_RESET_LINK;
+/** The token's 43 base64url characters anywhere in a raw hash (Addendum 1j, J4): a mangled link. */
+const TOKEN_SHAPED_RUN = /[A-Za-z0-9_-]{43}/;
 
 let held: ResetLinkFragment = ABSENT;
 let page: ResetLinkWindow['location'] | undefined;
@@ -39,21 +41,27 @@ function resetLinkFragmentOf(hash: string): ResetLinkFragment {
     : { kind: 'unusable' };
 }
 
+/** A hash that may carry a link: a `token` key (1h), or a token-shaped run without one (1j). */
+function mayHoldLink(hash: string): boolean {
+  return (
+    new URLSearchParams(hash.slice(1)).has(tokenParam) ||
+    TOKEN_SHAPED_RUN.test(hash)
+  );
+}
+
 /**
  * Runs once, first, in `instrumentation-client.ts`: before Sentry or the router read the address
  * bar. On the reset path with a fragment or a query, it keeps what the fragment held and replaces
  * the entry with the bare path. A throwing `replaceState` is swallowed: the token is still handed
- * over and nothing is reported (an error event would carry the URL). A `token` fragment arriving
- * later on the reset page reloads it, so this runs again; `pagehide` drops what is held. Never throws.
+ * over and nothing is reported (an error event would carry the URL). A hash that may hold a link
+ * (a `token` key, or a run of 43 base64url characters) arriving later on exactly the reset page
+ * reloads it, so this runs again and strips it; `pagehide` drops what is held. Never throws.
  */
 export function captureResetLinkFragment(win: ResetLinkWindow): void {
   page = win.location;
   win.addEventListener('hashchange', () => {
     const { pathname, hash } = win.location;
-    if (
-      pathname === path &&
-      new URLSearchParams(hash.slice(1)).has(tokenParam)
-    ) {
+    if (pathname === path && mayHoldLink(hash)) {
       win.location.reload();
     }
   });

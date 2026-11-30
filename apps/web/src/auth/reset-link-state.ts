@@ -3,7 +3,7 @@ import type { ResetLinkFragment } from './reset-link-fragment';
 
 /**
  * What the reset link's open action answers (ADR 0021 Addendum 1i, I2 and I3). `ready`: the token is
- * stored in the reset cookie, not checked yet (1j adds the check); `dead`: not of the token shape,
+ * stored in the reset cookie, not checked yet (1j-b adds the check); `dead`: not of the token shape,
  * nothing written; `unavailable`: a cross-origin POST, refused unreported; `off_on_preview`: the
  * credential routes are off on this deployment. Never holds a token.
  */
