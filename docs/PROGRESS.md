@@ -1,10 +1,10 @@
 # Progress (handoff)
 Rewritten at the end of every session by `/ship` or `/wrap`. Max ~40 lines. Read this first; don't re-explore the repo.
-Updated: 2026-11-30 (OTA-144 slice 1)
+Updated: 2026-11-30 (OTA-184 slice 2a-i)
 ## Current milestone
 W5 My List, after W4 Accounts (OTA-139, Done in Linear 2026-11-29). Done: catalog list API (OTA-135, 177, 190), OTA-137 slice 1, OTA-136 Home slice 1, OTA-184 slice 1 (ADR 0017), OTA-189 A–C, OTA-139 slices 1a–1f-vii-b, OTA-141 slice 1a (ADR 0022), OTA-186 slice 1 (#163, Done in Linear), OTA-207 throttle (#135, #145, #146), OTA-212 design (#158), OTA-223 verify throttle (#157), OTA-224 (#159), OTA-220 (#160), OTA-209 (#161), OTA-140 slices 1a–1k-b (#164–#178), OTA-197, 199–204, earlier W3/W7 slices.
 ## Last session
-OTA-144 slice 1 (autopilot, `feat/OTA-144-xp-rules`): ADR 0023 XP and levels (proposed), parity triangular level curve in `packages/shared-types/src/xp.ts`, pure award rules in `apps/api/src/xp/xp-rules.ts`. Earlier: OTA-141 slice 1a (`feat/OTA-141-watchlist-model`, PR not opened): ADR 0022, `WatchlistEntry`/`WatchlistActivity`, migration `20261130120000_watchlist`, integration tests. Details: ADR 0022 and 0023.
+OTA-184 slice 2a-i (autopilot, `feat/OTA-184-browser-data-hooks`): `apiClient()` moved to server-only `apps/web/src/api/server-client.ts`, lint gates and source-scan test cover it; ADR 0003/0017 addenda (slice 2 = 2a-i, 2a-ii lists proxy route, 2b TanStack Query + Retry island, 2c session/origin). 2a-ii is on branch `feat/OTA-184-lists-route`. Handoff: `docs/progress/OTA-184.md`. Before that: OTA-144 slice 1 (autopilot, `feat/OTA-144-xp-rules`): ADR 0023 XP and levels (proposed), parity triangular level curve in `packages/shared-types/src/xp.ts`, pure award rules in `apps/api/src/xp/xp-rules.ts`. Earlier: OTA-141 slice 1a (`feat/OTA-141-watchlist-model`, PR not opened): ADR 0022, `WatchlistEntry`/`WatchlistActivity`, migration `20261130120000_watchlist`, integration tests. Details: ADR 0022 and 0023.
 ## In progress
 - OTA-141 slice 1b (PUT/DELETE routes, write limiter): not started. OTA-141 is Done in Linear but 1b is unbuilt, so the autopilot can't pick it. It blocks OTA-184 slice 2, OTA-142 and OTA-144 slice 2. Farouk: reopen OTA-141 or create a 1b ticket.
 - OTA-144 slice 2 (tables `xp_anime_credit`, `xp_account`, `xp_season_total`, award in the `PUT` transaction, daily-cap test; needs 1b), then slice 3 XP bar UI. Farouk decides: point values and cap, no-refund rule, pre-2027 fold into Winter 2027. Imports (OTA-143/149) write credits with 0 points. Fix in slice 2: ADR 0023 "Latency (4)" and "Consistency (3)" bullets vs Requirement 4's read/insert count.
@@ -12,6 +12,7 @@ OTA-144 slice 1 (autopilot, `feat/OTA-144-xp-rules`): ADR 0023 XP and levels (pr
 - OTA-140 gate a: Farouk's real-browser exit checks on a production build (Chrome, Firefox, Safari), incl. the COOP and `window.open` checks from 1j-b2.
 - OTA-139 follow-up vii-c; OTA-213 build (error pages, design in #158); OTA-226 Minors from OTA-223; OTA-205 (High): 205-b and 205-c; OTA-214 slice B on its branch; OTA-215 web slice waits on OTA-216.
 ## Next 3 tasks
+0. OTA-184 slice 2a-ii (`feat/OTA-184-lists-route`, rebase on main after 2a-i merges, trim to ~400 lines), then 2b.
 1. OTA-141 slice 1b: PUT/DELETE routes with the write limiter and in-flight cap, after the ADR 0022 gates and once Farouk reopens OTA-141 or tickets 1b.
 2. OTA-144 slice 2 (needs 1b).
 3. OTA-180 Settings (username/password, secure-builder) or OTA-213 error pages.

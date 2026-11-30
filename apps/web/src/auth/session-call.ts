@@ -1,6 +1,7 @@
 import { cookies } from 'next/headers';
 import { connection } from 'next/server';
-import { apiClient, type ApiPath, type ApiResult } from '../api/client';
+import type { ApiPath, ApiResult } from '../api/client';
+import { apiClient } from '../api/server-client';
 import { sessionTokenFrom, type SessionToken } from '../api/session-token';
 import { SESSION_COOKIE_NAMES, sessionCookie } from './auth-cookies';
 import { credentialRoutesOff } from './credential-call';

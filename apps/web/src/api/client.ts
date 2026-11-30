@@ -5,12 +5,11 @@ import {
   assertKeyMayGoTo,
   parseApiBaseUrl,
   parseInternalApiKey,
-  readApiBaseUrl,
-  readInternalApiKey,
 } from './config';
 import type { SessionToken } from './session-token';
 
 // The only module in apps/web that touches the network (lint rule in eslint.config.mjs, ADR 0003).
+// Isomorphic: no env read here; apiClient() lives in server-client.ts (server-only).
 // Expected failures are returned, never thrown; a throw here is a programming or config error.
 
 export type ApiFailure =
@@ -337,15 +336,4 @@ export function createApiClient(settings: ApiClientSettings): ApiClient {
   }
 
   return { call };
-}
-
-let defaultClient: ApiClient | undefined;
-
-/** The app-wide client, built on first use so a missing or invalid variable fails with its own message. */
-export function apiClient(): ApiClient {
-  defaultClient ??= createApiClient({
-    baseUrl: readApiBaseUrl(process.env),
-    internalApiKey: readInternalApiKey(process.env),
-  });
-  return defaultClient;
 }

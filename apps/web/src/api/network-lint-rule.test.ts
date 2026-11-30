@@ -10,6 +10,7 @@ const OUTSIDE_CLIENT = 'src/api/network-lint-rule.test.ts';
 // The createApiClient ban applies outside src/api; every Next app has app/page.tsx.
 const OUTSIDE_API_FOLDER = 'app/page.tsx';
 const CLIENT = 'src/api/client.ts';
+const SERVER_CLIENT = 'src/api/server-client.ts';
 const SENTRY_TUNNEL = 'src/observability/sentry-tunnel.ts';
 const AUTH_FILE = 'src/auth/web-public-url.ts';
 const AUTH_PAGE = 'app/auth/page.tsx';
@@ -86,7 +87,21 @@ describe('network lint rule', () => {
     },
   );
 
-  it.each(['../src/api/client', '@/src/api/client'])(
+  it.each(RAW_FETCH_CALLS)(
+    'fires on a raw fetch in src/api/server-client.ts too:\n%s',
+    async (code) => {
+      expect(await ruleIdsFor(code, SERVER_CLIENT)).toEqual(
+        expect.arrayContaining([expect.stringMatching(NETWORK_RULE)]),
+      );
+    },
+  );
+
+  it.each([
+    '../src/api/client',
+    '@/src/api/client',
+    '../src/api/server-client',
+    '../src/api/server-client.ts',
+  ])(
     'forbids importing createApiClient from %j outside src/api',
     async (specifier) => {
       const code = BUILD_OWN_CLIENT.replace('../src/api/client', specifier);
@@ -118,6 +133,8 @@ describe('network lint rule', () => {
     it.each([
       "import { apiClient } from '../api/client';\nexport const build = apiClient;\n",
       "import { createApiClient } from '../api/client.ts';\nexport const build = createApiClient;\n",
+      "import { apiClient } from '../api/server-client';\nexport const build = apiClient;\n",
+      "import { apiClient as call } from '../api/server-client.ts';\nexport const build = call;\n",
       "import { request } from 'node:http';\nexport const send = request;\n",
     ])('forbids in auth code:\n%s', async (code) => {
       expect(await ruleIdsFor(code, AUTH_FILE)).toContain(
@@ -135,20 +152,27 @@ describe('network lint rule', () => {
       );
     });
 
-    it('forbids apiClient in the auth pages too', async () => {
-      const code = `import { apiClient } from '../../src/api/client';\nexport const build = apiClient;\n`;
+    it.each(['client', 'server-client'])(
+      'forbids apiClient from api/%s in the auth pages too',
+      async (file) => {
+        const code = `import { apiClient } from '../../src/api/${file}';\nexport const build = apiClient;\n`;
 
-      expect(await ruleIdsFor(code, AUTH_PAGE)).toContain(
-        'no-restricted-imports',
-      );
-    });
+        expect(await ruleIdsFor(code, AUTH_PAGE)).toContain(
+          'no-restricted-imports',
+        );
+      },
+    );
 
     it.each([
-      ['src/auth/credential-call.ts', 'import { apiClient }', 'apiClient'],
-      [SESSION_CALL, 'import { apiClient }', 'apiClient'],
-      [AUTH_FILE, 'import type { ApiResult }', '{} as ApiResult<string>'],
-    ])('allows in %s: %s', async (filePath, imported, exported) => {
-      const code = `${imported} from '../api/client';\nexport const build = ${exported};\n`;
+      ['src/auth/credential-call.ts', 'import { apiClient }', 'server-client'],
+      [SESSION_CALL, 'import { apiClient }', 'server-client'],
+      ['src/anime/data.ts', 'import { apiClient }', 'server-client'],
+      [AUTH_FILE, 'import type { ApiResult }', 'client'],
+    ])('allows in %s: %s from api/%s', async (filePath, imported, file) => {
+      const exported = imported.includes('type')
+        ? '{} as ApiResult<string>'
+        : 'apiClient';
+      const code = `${imported} from '../api/${file}';\nexport const build = ${exported};\n`;
 
       expect(await ruleIdsFor(code, filePath)).not.toContain(
         'no-restricted-imports',
@@ -392,6 +416,8 @@ describe('network lint rule', () => {
       [AUTH_FILE, importing("'../api/client.ts'")],
       [AUTH_FILE, importing("'@/src/api/client'")],
       [AUTH_PAGE, importing("'../../src/api/client'")],
+      [AUTH_FILE, importing("'../api/server-client'")],
+      [OUTSIDE_API_FOLDER, importing("'../src/api/server-client.ts'")],
       ['src/anime/resolve-tab.ts', importing("'../api/client'")],
       ['src/anime/season-redirect.ts', importing('name', NAME)],
       [OUTSIDE_API_FOLDER, importing("'node:https'")],
@@ -408,6 +434,7 @@ describe('network lint rule', () => {
     it.each([
       // Inside src/api, './client' is the client's own folder (its tests reset modules so).
       [OUTSIDE_CLIENT, importing("'./client'")],
+      [OUTSIDE_CLIENT, importing("'./server-client'")],
       [AUTH_FILE, importing("'./credential-call'")],
     ])('allows in %s:\n%s', async (filePath, code) => {
       expect(await ruleIdsFor(code, filePath)).not.toContain(

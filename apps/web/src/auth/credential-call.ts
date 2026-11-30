@@ -1,5 +1,6 @@
-import { apiClient, type ApiPath, type ApiResult } from '../api/client';
+import type { ApiPath, ApiResult } from '../api/client';
 import { readCredentialClientIp } from '../api/client-ip';
+import { apiClient } from '../api/server-client';
 import { readWebPublicUrl } from './web-public-url';
 
 // The only auth file allowed to import apiClient() (lint gate in eslint.config.mjs): every call that

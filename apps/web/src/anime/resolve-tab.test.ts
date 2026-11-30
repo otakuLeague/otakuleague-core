@@ -5,7 +5,7 @@ import type { ApiResult } from '../api/client';
 import { resolveTab } from './resolve-tab';
 
 const call = vi.fn<() => Promise<ApiResult<AnimeSlugResolution>>>();
-vi.mock('../api/client', () => ({ apiClient: () => ({ call }) }));
+vi.mock('../api/server-client', () => ({ apiClient: () => ({ call }) }));
 
 /** What Next attaches to the error permanentRedirect / notFound throw. */
 async function digestOf(promise: Promise<unknown>): Promise<string> {

@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { notFound } from 'next/navigation';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import {
   createApiClient,
   type ApiPath,
@@ -945,75 +945,5 @@ describe('session, key-required calls and Retry-After (ADR 0003 OTA-139 addendum
       ok: false,
       failure: { kind: 'invalid_response', status: 429 },
     });
-  });
-});
-
-describe('apiClient', () => {
-  // apiClient caches its instance in module state; a fresh module per test keeps tests independent.
-  async function freshApiClient() {
-    vi.resetModules();
-    const { apiClient } = await import('./client');
-    return apiClient;
-  }
-
-  afterEach(() => {
-    vi.unstubAllEnvs();
-    vi.unstubAllGlobals();
-  });
-
-  it('builds the client from API_BASE_URL on first use and reuses it', async () => {
-    vi.stubEnv('API_BASE_URL', 'http://api.test:4000/');
-    vi.stubEnv('INTERNAL_API_KEY', '');
-    const { fetchFunction, requests } = fakeFetch(
-      200,
-      json({ status: 'ok', checks: { database: 'up' } }),
-    );
-    vi.stubGlobal('fetch', fetchFunction);
-    const apiClient = await freshApiClient();
-
-    const first = apiClient();
-    await first.call('/health');
-
-    expect(requests[0]?.url).toBe('http://api.test:4000/health');
-    expect(apiClient()).toBe(first);
-  });
-
-  it('throws the configuration message when API_BASE_URL is missing', async () => {
-    vi.stubEnv('API_BASE_URL', '');
-    vi.stubEnv('INTERNAL_API_KEY', '');
-    const apiClient = await freshApiClient();
-
-    expect(() => apiClient()).toThrow('API_BASE_URL is missing');
-  });
-
-  it('throws the configuration message when API_BASE_URL is invalid', async () => {
-    vi.stubEnv('API_BASE_URL', 'ftp://127.0.0.1');
-    vi.stubEnv('INTERNAL_API_KEY', '');
-    const apiClient = await freshApiClient();
-
-    expect(() => apiClient()).toThrow('API_BASE_URL is invalid');
-  });
-
-  it('sends INTERNAL_API_KEY from the environment on every call', async () => {
-    vi.stubEnv('API_BASE_URL', 'https://api.test:4000');
-    vi.stubEnv('INTERNAL_API_KEY', FAKE_KEY);
-    const { fetchFunction, requests } = fakeFetch(200, json({}));
-    vi.stubGlobal('fetch', fetchFunction);
-    const apiClient = await freshApiClient();
-
-    await apiClient().call('/anime/lists/top');
-
-    expect(sentHeaders(requests[0])['x-internal-api-key']).toBe(FAKE_KEY);
-  });
-
-  it('throws a message naming INTERNAL_API_KEY, never its value, when it cannot be used', async () => {
-    vi.stubEnv('API_BASE_URL', 'http://api.test:4000');
-    vi.stubEnv('INTERNAL_API_KEY', FAKE_KEY);
-    const apiClient = await freshApiClient();
-
-    expect(() => apiClient()).toThrow(
-      'INTERNAL_API_KEY is set but API_BASE_URL',
-    );
-    expect(() => apiClient()).toThrow(/^(?![\s\S]*fake-internal-api-key)/);
   });
 });
