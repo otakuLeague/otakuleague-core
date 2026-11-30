@@ -124,3 +124,7 @@ Slices:
 ## Learnings
 
 (Filled in when OTA-141 ships.)
+
+## Addendum (2026-11-30, ADR 0023)
+
+XP no longer reads the activity log: it uses a per-(member, anime) credit (ADR 0023), so the activity log's open retention rule no longer affects XP.
