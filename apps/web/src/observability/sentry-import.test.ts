@@ -140,7 +140,11 @@ function loadedSentryModules(): string[] {
   );
 }
 
+// Counted as well as thrown: the SDK may swallow the throw.
+let networkAttempts = 0;
+
 function noNetwork(): never {
+  networkAttempts += 1;
   throw new Error('no network in the import trap');
 }
 
@@ -159,6 +163,7 @@ class NoNetworkRequest {
 
 beforeEach(() => {
   // Nothing in this file may reach the network, the SDK included.
+  networkAttempts = 0;
   vi.stubGlobal('fetch', noNetwork);
   vi.stubGlobal('XMLHttpRequest', NoNetworkRequest);
 });
@@ -175,7 +180,9 @@ it('reads no page URL while instrumentation-client.ts imports evaluate on a rese
   expect(loadedSentryModules()).toEqual([]);
   const reads = installUrlTrap();
 
-  // In instrumentation-client.ts order: the gate, the SDK, ./sentry.
+  // In instrumentation-client.ts order: the gate, the SDK, ./sentry. Reset first, so a first-party
+  // module evaluated earlier (a top-level `await import`) evaluates again here, under the trap.
+  vi.resetModules();
   const { captureResetLinkFragment } =
     await import('../auth/reset-link-fragment');
   const Sentry = await import('@sentry/nextjs');
@@ -219,13 +226,20 @@ it('reads no page URL while instrumentation-client.ts imports evaluate on a rese
       return BROWSER_SENTRY_OPTIONS.beforeBreadcrumb(breadcrumb);
     },
   });
+  window.history.pushState(null, '', `${RESET_PATH}/password`);
   Sentry.captureException(new Error('import trap control'));
   await Sentry.close(2000);
 
   expect(envelopes.join('\n')).toContain('"type":"event"');
   expect([...raw, ...envelopes].join('\n')).not.toContain(RESET_TOKEN);
-  // Control: the SDK's own URL read goes through the trap.
+  // Controls: the SDK's own URL read goes through the trap, and the checked text holds a
+  // URL-bearing breadcrumb.
   expect(reads).toContain('location.href');
+  expect(raw.join('\n')).toContain('"category":"navigation"');
+  expect(raw.join('\n')).toContain(
+    `"from":"${RESET_PATH}","to":"${RESET_PATH}/password"`,
+  );
+  expect(networkAttempts).toBe(0);
 });
 
 it('imports nothing at the top that the trap would then miss (node:* and vitest only)', () => {
