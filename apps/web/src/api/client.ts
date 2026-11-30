@@ -221,7 +221,7 @@ function toFailureResult<T>(apiFailure: ApiFailure): ApiResult<T> {
 }
 
 /** Copies only the contract fields, so extra keys a server adds (stack, debug) never reach a page. */
-function copyApiError({ error }: ApiError): ApiError {
+export function copyApiError({ error }: ApiError): ApiError {
   return error.code === 'VALIDATION_FAILED'
     ? {
         error: {
