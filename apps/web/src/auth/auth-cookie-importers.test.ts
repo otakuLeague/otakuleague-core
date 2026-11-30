@@ -42,6 +42,7 @@ const RESET_LINK_FRAGMENT = 'src/auth/reset-link-fragment.ts';
 const USE_RESET_LINK = 'src/auth/use-reset-link.ts';
 const RESET_LINK = 'app/auth/reset/reset-link.tsx';
 const RESET_PAGE = 'app/auth/reset/page.tsx';
+const RESET_TOKEN_FINGERPRINT = 'src/auth/reset-token-fingerprint.ts';
 
 const PINNED: Readonly<Record<string, readonly string[]>> = {
   signUpCookie: [DEFINITION, SIGN_UP_ACTION, VERIFY_EMAIL_LINK],
@@ -57,12 +58,17 @@ const PINNED: Readonly<Record<string, readonly string[]>> = {
 // The reset link's token has one road into the cookie (ADR 0021 Addendum 1i, Q4): the gate's
 // fragment, taken by one hook only, which alone calls the open action. The hook has one mount, and
 // that component one renderer, the page (Addendum 1j, R1): a second one would take the fragment first.
+// The fingerprint (Addendum 1k, L1) is made from a token only on the server, where the token is:
+// a form recomputing it from the reset cookie would rebind to another tab's link. Client code
+// imports its type alone (Next would bundle a crypto polyfill, not fail the build).
 const PINNED_READERS: Readonly<Record<string, readonly string[]>> = {
   readFlashEmail: [FLASH_EMAIL, CHECK_EMAIL_LEDE, RESEND_ACTION],
   takeResetLinkFragment: [RESET_LINK_FRAGMENT, USE_RESET_LINK],
   openPasswordResetLinkAction: [OPEN_RESET_LINK_ACTION, USE_RESET_LINK],
   useResetLink: [USE_RESET_LINK, RESET_LINK],
   ResetLink: [RESET_PAGE, RESET_LINK],
+  resetTokenFingerprintOf: [RESET_TOKEN_FINGERPRINT, OPEN_RESET_LINK_ACTION],
+  resetTokenFingerprintFrom: [RESET_TOKEN_FINGERPRINT],
 };
 
 const filesNaming = (helper: string) =>

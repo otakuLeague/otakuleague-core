@@ -12,6 +12,7 @@ import {
   takeResetLinkFragment,
 } from '../../../src/auth/reset-link-fragment';
 import type { OpenResetLinkState } from '../../../src/auth/reset-link-state';
+import type { ResetTokenFingerprint } from '../../../src/auth/reset-token-fingerprint';
 import ResetPage, { metadata } from './page';
 
 const mocks = vi.hoisted(() => ({
@@ -30,6 +31,10 @@ vi.mock('../../../src/auth/reset-link-fragment', async (importOriginal) => {
 });
 
 const TOKEN = 'pG-4_Wd8Ns1Qx6Vb3Lk9Rt2Hm7Jc5Ze0Fy4Ua8Ki1Oe';
+const READY: OpenResetLinkState = {
+  kind: 'ready',
+  fingerprint: '6d940608' as ResetTokenFingerprint,
+};
 const INITIAL_URL = window.location.href;
 const { path: linkPath, tokenParam } = PASSWORD_RESET_LINK;
 const takes = vi.mocked(takeResetLinkFragment);
@@ -88,7 +93,7 @@ const importsOf = (file: string) =>
 
 beforeEach(() => {
   vi.clearAllMocks();
-  action.mockResolvedValue({ kind: 'ready' });
+  action.mockResolvedValue(READY);
 });
 
 afterEach(() => {
@@ -122,7 +127,7 @@ describe('the reset link page (ADR 0021 Addendum 1j)', () => {
     expect(takes).toHaveBeenCalledTimes(1);
     expect(action.mock.calls).toEqual([[TOKEN]]);
     expectTokenNowhere();
-    await settled(() => answer({ kind: 'ready' }));
+    await settled(() => answer(READY));
     expect(heading()).toBe('Link opened');
     expect(document.activeElement).toBe(
       screen.getByRole('heading', { level: 1 }),

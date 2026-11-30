@@ -2,6 +2,7 @@ import { act, cleanup, render, screen } from '@testing-library/react';
 import { renderToString } from 'react-dom/server';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { ResetLinkState } from '../../../src/auth/reset-link-state';
+import type { ResetTokenFingerprint } from '../../../src/auth/reset-token-fingerprint';
 import { ResetLinkView } from './reset-link-view';
 
 afterEach(cleanup);
@@ -35,7 +36,10 @@ const SCREENS: readonly {
       'It has expired, was already used or is incomplete. Use the link in our newest email.',
   },
   {
-    state: { kind: 'ready' },
+    state: {
+      kind: 'ready',
+      fingerprint: 'b1b93932' as ResetTokenFingerprint,
+    },
     tone: 'ok',
     heading: 'Link opened',
     sentence: 'Your reset link is open in this browser.',
