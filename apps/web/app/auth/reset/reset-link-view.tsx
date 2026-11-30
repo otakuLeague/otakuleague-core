@@ -7,7 +7,10 @@ type ResetLinkScreen = {
   readonly sentence: string;
 };
 
-/** ADR 0021 Addendum 1j, J3: the fixed copy per state. Only the no-JavaScript line says "reload". */
+/**
+ * ADR 0021 Addendum 1j, J3: the fixed copy per state. No screen tells the member to reload (a reload
+ * reads `absent`), except the no-JavaScript line.
+ */
 const RESET_LINK_SCREENS = {
   opening: {
     tone: 'wait',
@@ -40,7 +43,8 @@ const RESET_LINK_SCREENS = {
   failed: {
     tone: 'wait',
     heading: "We couldn't open your link",
-    sentence: 'Check your connection, then open the link from your email again.',
+    sentence:
+      'Check your connection, then open the link from your email again.',
   },
   throttled: {
     tone: 'wait',
@@ -56,7 +60,7 @@ const RESET_LINK_SCREENS = {
 } as const satisfies Record<ResetLinkState['kind'], ResetLinkScreen>;
 
 /** Shown only in the `opening` screen (the server render): the fragment is still in the address bar. */
-export const RESET_LINK_NOSCRIPT =
+const RESET_LINK_NOSCRIPT =
   'JavaScript is off, so nothing will change. Turn it on, then reload this page: your link is still in the address bar.';
 
 const BACK_TO_SIGN_IN = {

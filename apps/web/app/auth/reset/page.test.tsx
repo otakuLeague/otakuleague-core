@@ -186,10 +186,19 @@ describe('the reset link route folder (Addendum 1j, J2)', () => {
     expect(existsSync(PAGE)).toBe(true);
   });
 
-  it('holds no boundary file beside the page', () => {
-    expect(
-      readdirSync(FOLDER).filter((file) => BOUNDARY_FILE.test(file)),
-    ).toEqual([]);
+  it('holds no boundary file beside the page or in app/auth, and the root keeps its known set', () => {
+    const boundaries = (dir: string) =>
+      readdirSync(dir).filter((file) => BOUNDARY_FILE.test(file));
+
+    expect(boundaries(FOLDER)).toEqual([]);
+    expect(boundaries(path.dirname(FOLDER))).toEqual([]);
+    // A new root file is reviewed here: `error.tsx` remounts the page as `absent` (accepted, J2).
+    expect(boundaries(APP_DIR).sort()).toEqual([
+      'error.tsx',
+      'global-error.tsx',
+      'layout.tsx',
+      'not-found.tsx',
+    ]);
   });
 
   it('is a sync static shell that renders the mount directly, with nothing around it', () => {

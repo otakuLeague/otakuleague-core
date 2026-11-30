@@ -36,7 +36,7 @@ export function useResetLink(): ResetLinkState {
         const answer = await openPasswordResetLinkAction(fragment.token);
         startTransition(() => setResetLinkState(answer));
       } catch (error) {
-        // No `unstable_rethrow`: the action never redirects. A later redirect (1j, 1k) must add it.
+        // No `unstable_rethrow`: the action never redirects. A later redirect (1l) must add it.
         startTransition(() => setResetLinkState(actionThrownStateFrom(error)));
       }
     });

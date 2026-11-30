@@ -2,7 +2,7 @@ import { act, cleanup, render, screen } from '@testing-library/react';
 import { renderToString } from 'react-dom/server';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { ResetLinkState } from '../../../src/auth/reset-link-state';
-import { RESET_LINK_NOSCRIPT, ResetLinkView } from './reset-link-view';
+import { ResetLinkView } from './reset-link-view';
 
 afterEach(cleanup);
 
@@ -50,7 +50,8 @@ const SCREENS: readonly {
     kind: 'failed',
     tone: 'wait',
     heading: "We couldn't open your link",
-    sentence: 'Check your connection, then open the link from your email again.',
+    sentence:
+      'Check your connection, then open the link from your email again.',
   },
   {
     kind: 'throttled',
@@ -111,7 +112,6 @@ describe('ResetLinkView', () => {
   );
 
   it('holds the no-JavaScript line in the opening screen only', () => {
-    expect(RESET_LINK_NOSCRIPT).toBe(NOSCRIPT_LINE);
     for (const { kind } of SCREENS) {
       const html = renderToString(<ResetLinkView state={{ kind }} />);
       if (kind === 'opening') {

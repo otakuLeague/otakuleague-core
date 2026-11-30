@@ -41,6 +41,7 @@ const OPEN_RESET_LINK_ACTION = 'src/auth/open-password-reset-link-action.ts';
 const RESET_LINK_FRAGMENT = 'src/auth/reset-link-fragment.ts';
 const USE_RESET_LINK = 'src/auth/use-reset-link.ts';
 const RESET_LINK = 'app/auth/reset/reset-link.tsx';
+const RESET_PAGE = 'app/auth/reset/page.tsx';
 
 const PINNED: Readonly<Record<string, readonly string[]>> = {
   signUpCookie: [DEFINITION, SIGN_UP_ACTION, VERIFY_EMAIL_LINK],
@@ -48,18 +49,20 @@ const PINNED: Readonly<Record<string, readonly string[]>> = {
   verifyCookie: [DEFINITION, CONFIRM_EMAIL_ACTION, VERIFY_EMAIL_LINK],
   clearedVerifyCookie: [DEFINITION, CONFIRM_EMAIL_ACTION],
   flashCookie: [DEFINITION, FLASH_EMAIL, SIGN_UP_ACTION],
+  // A crafted link plants its own token here (ADR 0021 Addendum 1i, W1): 1k's fingerprint is the gate.
   resetCookie: [DEFINITION, OPEN_RESET_LINK_ACTION],
 };
 
 // The flash's reader is not an auth cookie helper (N42): it stays out of the 6-file count above.
 // The reset link's token has one road into the cookie (ADR 0021 Addendum 1i, Q4): the gate's
-// fragment, taken by one hook only, which alone calls the open action. The hook has one mount
-// (Addendum 1j, R1): a second one would take the fragment first.
+// fragment, taken by one hook only, which alone calls the open action. The hook has one mount, and
+// that component one renderer, the page (Addendum 1j, R1): a second one would take the fragment first.
 const PINNED_READERS: Readonly<Record<string, readonly string[]>> = {
   readFlashEmail: [FLASH_EMAIL, CHECK_EMAIL_LEDE, RESEND_ACTION],
   takeResetLinkFragment: [RESET_LINK_FRAGMENT, USE_RESET_LINK],
   openPasswordResetLinkAction: [OPEN_RESET_LINK_ACTION, USE_RESET_LINK],
   useResetLink: [USE_RESET_LINK, RESET_LINK],
+  ResetLink: [RESET_PAGE, RESET_LINK],
 };
 
 const filesNaming = (helper: string) =>

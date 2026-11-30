@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import type { ReactNode } from 'react';
 import { FocusHeading } from '../../../src/auth/focus-heading';
 import '../../styles/auth.css';
 
@@ -14,7 +15,7 @@ type EmailLinkScreenProps = {
     readonly look: 'primary' | 'back';
   };
   /** Optional extra content between the sentence and the link (the reset page's `<noscript>`). */
-  readonly children?: React.ReactNode;
+  readonly children?: ReactNode;
 };
 
 /** Stroke paths on a 24-unit grid, drawn in `currentColor`: a check, and a clock face with its hands. */
@@ -24,8 +25,9 @@ const BADGE_PATHS = {
 } as const;
 
 /**
- * One landing of the emailed link (ADR 0015 Addendum 1f-vi, decision 8): badge, the `h1` focused on
- * arrival, one sentence, one link. Static: no request-time read, no API call, no live region.
+ * One landing of the emailed link (ADR 0015 Addendum 1f-vi, decision 8), and one screen of the reset
+ * link page (ADR 0021 Addendum 1j, J2): badge, the `h1` focused on arrival, one sentence, optional
+ * extra content, one link. Static: no request-time read, no API call, no live region.
  */
 export function EmailLinkScreen({
   tone,
