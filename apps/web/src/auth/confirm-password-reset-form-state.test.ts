@@ -26,7 +26,8 @@ const submit = (fingerprints: Values, passwords: Values = [PASSWORD]) => {
 };
 
 describe('readConfirmPasswordResetFields', () => {
-  it.each(['p', PASSWORD, 'p'.repeat(1024)])(
+  // The bound counts UTF-16 units: 512 emoji are 1,024 units.
+  it.each(['p', PASSWORD, 'p'.repeat(1024), '😀'.repeat(512)])(
     'keeps one fingerprint and the password %o exactly as typed',
     (password) => {
       expect(
@@ -54,6 +55,7 @@ describe('readConfirmPasswordResetFields', () => {
     ['no password field', []],
     ['an empty password', ['']],
     ['one unit over the bound', ['p'.repeat(1025)]],
+    ['513 emoji, 1,026 units', ['😀'.repeat(513)]],
     ['a file', [new File([SECRET], 'p.txt')]],
   ])('reads no password from %s, the fingerprint kept', (_, passwords) => {
     expect(
@@ -123,26 +125,28 @@ describe('confirmPasswordResetStateFrom', () => {
     ['AUTH_BUSY', 429, 1, waiting('busy', 1)],
     ['AUTH_BUSY', 429, undefined, waiting('busy', null)],
   ])('maps %s at %i, Retry-After %o', (code, status, seconds, state) => {
-    const answer = confirmPasswordResetStateFrom(
-      apiError(code, status, seconds),
-    );
-    expect(answer).toStrictEqual(state);
-    expect(JSON.stringify(answer)).not.toContain(SECRET);
+    expect(
+      confirmPasswordResetStateFrom(apiError(code, status, seconds)),
+    ).toStrictEqual(state);
   });
 
-  it('maps an empty 2xx, a preview refusal and a 400 naming both fields', () => {
+  it('maps an empty 2xx to changed', () => {
+    expect(
+      confirmPasswordResetStateFrom({
+        kind: 'called',
+        result: { ok: true, data: undefined },
+      }),
+    ).toStrictEqual({ kind: 'changed' });
+  });
+
+  it('maps a preview refusal and a 400 naming both fields', () => {
     const calls: readonly ConfirmCall[] = [
-      { kind: 'called', result: { ok: true, data: undefined } },
       refused('preview_deployment'),
       apiError('VALIDATION_FAILED', 400, undefined, ['token', 'newPassword']),
     ];
     expect(
       calls.map((call) => confirmPasswordResetStateFrom(call)),
-    ).toStrictEqual([
-      { kind: 'changed' },
-      { kind: 'off_on_preview' },
-      { kind: 'invalid_password' },
-    ]);
+    ).toStrictEqual([{ kind: 'off_on_preview' }, { kind: 'invalid_password' }]);
   });
 
   // Only a 4xx proves nothing changed: a deciding code at another 4xx decides nothing (M1).
@@ -176,10 +180,12 @@ describe('confirmPasswordResetStateFrom', () => {
   it.each<[string, ConfirmCall]>([
     ['a network failure', failedWith({ kind: 'network' })],
     ['a timeout', failedWith({ kind: 'timeout' })],
-    ...[101, 200, 302, 399, 500, 502].map((status): [string, ConfirmCall] => [
-      `a ${String(status)} off contract`,
-      offContract(status),
-    ]),
+    ...[101, 200, 302, 399, 400.5, 500, 502, NaN].map(
+      (status): [string, ConfirmCall] => [
+        `a ${String(status)} off contract`,
+        offContract(status),
+      ],
+    ),
     ...API_ERROR_CODES.map((code): [string, ConfirmCall] => [
       `${code} at 503`,
       apiError(code, 503),

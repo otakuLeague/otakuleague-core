@@ -96,8 +96,7 @@ function failureStateFrom(failure: ApiFailure): ConfirmPasswordResetFormState {
   if (
     failure.kind === 'network' ||
     failure.kind === 'timeout' ||
-    failure.status < 400 ||
-    failure.status > 499
+    !isClientErrorStatus(failure.status)
   ) {
     return { kind: 'outcome_unknown' };
   }
@@ -126,4 +125,9 @@ function failureStateFrom(failure: ApiFailure): ConfirmPasswordResetFormState {
     return { kind: 'busy', retryAfterSeconds: retryAfterSeconds ?? null };
   }
   return { kind: 'unavailable' };
+}
+
+/** Only a whole 400–499 proves nothing changed; anything else, NaN included, may hide a change. */
+function isClientErrorStatus(status: number): boolean {
+  return Number.isInteger(status) && status >= 400 && status <= 499;
 }
