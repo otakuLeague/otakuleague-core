@@ -61,7 +61,7 @@ Linear ticket (OTA-123)
 | `apps/api/prisma/` | `schema.prisma` and `migrations/` |
 | `apps/web/app/` | Next.js routes (`anime`, `season`, `faq`, `privacy`, `terms`, `hikari`, ...) and global styles |
 | `apps/web/src/` | Client and shared web code by feature (`anime`, `browse`, `home`, `legal`, `shell`, `seo`, `observability`) |
-| `apps/web/src/api/client.ts` | `apiClient()`: the only place the web makes network calls (ESLint blocks the rest) |
+| `apps/web/src/api/client.ts` | `createApiClient()`: the only place the web makes network calls (ESLint blocks the rest); server code gets the app-wide `apiClient()` from `src/api/server-client.ts` (server-only) |
 | `apps/web/app/styles/tokens.css` | Design tokens |
 | `packages/shared-types/` | DTOs, error codes and guards used by both apps |
 | `docs/decisions/` | ADRs: the "why" behind each choice. Read the matching one before changing an area |
@@ -139,7 +139,7 @@ NestJS API on Railway
 
 - It fetches data in the browser and caches it, with loading and error states handled for you.
 - Not adopted yet. [ADR 0017](decisions/0017-browser-data.md) is proposed and describes the plan (OTA-184). Until it is accepted, pages fetch on the server only.
-- Once adopted, browser fetching still goes through `apiClient()`, and defaults live in one `QueryClient` config under `src/api/query/`.
+- Once adopted, browser fetching goes through `browserApiClient()` (built on `createApiClient()` in `client.ts`) to same-origin route handlers, which call `apiClient()` from `src/api/server-client.ts`; defaults live in one `QueryClient` config under `src/api/query/`.
 
 </details>
 

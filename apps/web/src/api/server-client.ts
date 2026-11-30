@@ -3,8 +3,9 @@ import { createApiClient, type ApiClient } from './client';
 import { readApiBaseUrl, readInternalApiKey } from './config';
 
 // The server half of the client (ADR 0003 OTA-184 addendum): the env reads and the app-wide
-// instance live here, so a client component that imports it fails the build, and the internal key
-// can never be read into a browser bundle. client.ts keeps the isomorphic factory and the only fetch.
+// instance live here. Next resolves 'server-only' itself and fails the build when client code
+// reaches this file (checked with webpack and Turbopack); the npm package is only what Vitest
+// aliases. client.ts keeps the isomorphic factory and the only fetch.
 
 let defaultClient: ApiClient | undefined;
 
