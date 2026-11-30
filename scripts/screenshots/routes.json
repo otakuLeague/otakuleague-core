@@ -10,7 +10,7 @@
     { "name": "anime-airing", "path": "/anime/one-piece" },
     { "name": "anime-sparse", "path": "/anime/minami-ke" },
     { "name": "auth-sign-in", "path": "/auth" },
-    { "name": "auth-sign-up", "path": "/sign-up" },
-    { "name": "auth-check-email", "path": "/auth/check-email" }
+    { "name": "auth-check-email", "path": "/auth/check-email" },
+    { "name": "not-found", "path": "/no-such-page" }
   ]
 }
