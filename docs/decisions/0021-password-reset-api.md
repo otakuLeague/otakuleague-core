@@ -229,6 +229,58 @@ sequenceDiagram
 - **Hard gate for 1k (security review W1).** A crafted `/auth/reset#token=<attacker>` opened while the member's password form is open swaps `ol_reset` under it, and the member's new password would go to the attacker's account. 1k's form carries a non-secret fingerprint of the token it was opened with (8 hex characters of its SHA-256), and confirm refuses on a mismatch with "open your link again". 1k clears `ol_reset` on success and on a dead answer.
 - **Too complicated?** I6 tests a third party's import: planned at about 65 lines, built at about 245 with its proxies, network stubs, token check and self-pin (after review), kept because the alternative is a manual re-check at every SDK upgrade. It is test-only and independent: the first thing to move to its own PR if 1i passes 400 lines. `reset-link-state.ts` is a third small file because a `'use server'` file exports only async functions and a `'use client'` hook should not own a type the action returns.
 
+## Addendum (1j): the `/auth/reset` page, in two slices (2026-11-30)
+
+Planned, not built yet. Web only: no API change, no route handler, no dependency, no variable. 1j is split because the page, the check call and their tests pass 400 lines together (1i alone was about 520). Where 1h and 1i say "1j" for the `check` call and `clearedResetCookie`, read 1j-b.
+
+**Requirements (1j-a).** A member should be able to: (1) open the mailed link and see what it was (opened, dead, absent, try later) on one page, with no reload; (2) know what to do when nothing happens (a POST that never answers, JavaScript off); (3) paste a mangled link into the open page and still have it taken out of the address bar.
+
+| # | Requirement |
+|---|---|
+| R1 | With the page mounted, per document load: at most 1 take that can return a token and at most 1 action POST, under StrictMode and across every screen change; 0 POSTs for `absent`, `unusable`, the server render and no JavaScript. |
+| R2 | Opening still costs 0 API calls, 0 counters and 0 cookie reads, and at most 1 cookie write (Q3 holds until 1j-b). |
+| R3 | 8 link states, 8 screens, each with exactly 1 `h1` and 1 link; the token is in 0 DOM nodes, attributes, titles, URLs or storage. |
+| R4 | A hash that arrives later on exactly the reset path with a run of 43 base64url characters reloads once, with or without a `token` key; 0 reloads on any other path or for a shorter run. |
+| R5 | The page is a static shell (0 request-time reads, 0 API calls at render) and noindex when indexing is allowed. One PR under about 400 lines. |
+
+**Consistency vs availability: availability**, as in 1i. The page writes nothing by itself and the open stays idempotent; the confirm transaction (Decision 3) is still the only place a token is spent.
+
+**Entities and API.** `ResetLink` (client, the one mount of `useResetLink`), `ResetLinkView` (pure: `ResetLinkState` to one `EmailLinkScreen`), the page `app/auth/reset/page.tsx`. No REST route, no new Server Action; `openPasswordResetLinkAction` is unchanged in 1j-a.
+
+```mermaid
+sequenceDiagram
+  participant P as page.tsx (static shell)
+  participant R as ResetLink (useResetLink, never remounted)
+  participant V as ResetLinkView (keyed by state kind)
+  P->>R: rendered directly: no Suspense, key or boundary of its own
+  R->>V: opening (server render, no JavaScript)
+  R->>V: absent, dead, or the action's answer (1 POST at most)
+  V->>V: remount per kind, the new h1 takes focus
+```
+
+- **J1. The check call waits for 1j-b; 1j-a mounts the store-only action.** The page is what closes gate a, and its real-browser check is the only thing that can reopen I1 (the exchange), which would replace the check call. The store-only action is safe to expose: no oracle, nothing spent. The check then gets its own PR and security review. Cost: until 1j-b, `ready` means stored, not live, so its copy never says the link works.
+- **J2. Where the hook mounts.** `page.tsx` renders `<ResetLink />` directly. The route folder holds no `loading`, `template`, `error` or `layout` file and the page no `Suspense` or `key`: a remount reads `absent`. Everything that changes with the state is below the hook: `ResetLinkView` renders one `EmailLinkScreen` with `key={state.kind}`, so each screen's `FocusHeading` focuses its `h1` (that is the announcement; no live region). No page-level preview branch: `off_on_preview` is one more screen, so a preview still takes the fragment and drops it. With the mount, the lazy off-path drop accepted in 1h and 1i ends at the first effect.
+- **J3. Copy.** Every screen ends with "Back to sign in" (`/auth`); the title is always "Reset your password". No screen says "reload" (a reload reads `absent`) except the no-JavaScript line, where the fragment is still in the address bar.
+
+  | State | Badge | `h1` | Sentence |
+  |---|---|---|---|
+  | `opening` | wait | Opening your link | This takes a moment. If nothing changes after a few seconds, open the link from your email again. |
+  | `absent` | wait | Reset your password | Open the link from your email. For your safety the link is removed from the address bar, so this page cannot be reloaded. |
+  | `dead` | wait | This link doesn't work anymore | It has expired, was already used or is incomplete. Use the link in our newest email. |
+  | `ready` | ok | Link opened | Your reset link is open in this browser. |
+  | `unavailable` | wait | We couldn't open your link | Nothing was used up. Open the link from your email again. |
+  | `failed` | wait | We couldn't open your link | Check your connection, then open the link from your email again. |
+  | `throttled` | wait | Too many requests | Too many requests from your network. Wait a minute, then open the link from your email again. |
+  | `off_on_preview` | wait | Password reset is off on preview deployments | Use the live site to reset your password. |
+
+  `<noscript>`, in the `opening` screen only (it is the server render): "JavaScript is off, so nothing will change. Turn it on, then reload this page: your link is still in the address bar." `dead` gets the mockup's "Ask for a new one" and its "Send a new link" button with 1n; `ready` gets its way to the form with 1l.
+- **J4. Late hash.** The `hashchange` listener reloads on exactly the reset path when the hash has a `token` key (1h) or its raw text holds a run of 43 base64url characters (`#token%3D<T>`, bare `#<T>`, `#x=<T>`). The fresh load then captures `unusable`, strips it and shows `dead`. No loop: the gate's `replaceState` fires no `hashchange`. Raw text only: a token whose own characters were percent-encoded is missed (accepted; the scrubbers still cut every fragment).
+- **J5. 1j-b, the check.** Inside the same action, for a well-formed token only: one `credentialCall` to `POST /auth/password-reset/check`, never retried, which spends the IP's `password-reset-token` counter once per load (take is once). Exactly one cookie decision after the answer: live writes `resetCookie` and answers `ready`; `AUTH_TOKEN_INVALID` writes `clearedResetCookie` (`Max-Age=0` through `set`, never `delete()`) and answers `dead`; a 429 answers a new `rate_limited { retryAfterSeconds }` and anything else `unavailable`, both with 0 writes (the page offers no form, so a stored token would only wait in the jar). A 429 is never shown as "This link doesn't work anymore". Reports as the sign-in action does (`client_ip_unknown`, faults; never a 400 or 429). Q3 and R2 end there.
+- **Rejected.** The check inside this PR, or first as an inert slice: about 700 lines in one PR, or a check built before the browser check that may replace it with an exchange. A page-owned layout with its own `main`, badge and a `<noscript>` in `page.tsx`: it copies `EmailLinkScreen`, where an optional `children` slot is 3 lines. A redirect to `/auth/reset/password` on `ready`: the route arrives with 1l, and it needs a redirect helper and `unstable_rethrow` in the hook.
+- **Too simple?** Until 1j-b any well-formed token, guessed or dead, gets "Link opened" (no oracle, but no truth either; production mails no link while the sender is closed). The page makes the cookie planting of 1i reachable in production (a crafted link sets its own token in `ol_reset`): nothing reads the cookie before 1k, whose W1 fingerprint is the gate. A route kept in a hidden `<Activity>` comes back with its old screen, `ready` included, after the cookie's 10 min: 1l must not trust the screen. An error above the page (`app/error.tsx`) remounts it as `absent`: the member opens the link again.
+- **Too complicated?** Nothing new is built for a problem we do not have: no state machine beyond 1i's, no title per state, no CSS, no new cookie helper. The one extra gate row (`useResetLink` named in its definition and `reset-link.tsx` only) is 1 line and guards R1: a second mount would take the fragment first.
+- **Exit checks that stay with Farouk (not in the PR).** On a production build (`next build` and `next start`), in Chrome, Firefox and Safari: the address bar, the session entry and the first Sentry event hold no token, on the page and on a 404; a second link pasted into the same tab leaves no token in a Sentry envelope (else listen on `popstate` first); a heap-snapshot search for the token (Next's router queue: accepted); the no-JavaScript screen. Gate a is closed only when these pass. A Playwright test of the link waits for Playwright on PRs.
+
 ## Consequences
 
 - **Slices.** One PR cannot hold this: comparable routes took 690 to 1,838 lines. Seven PRs, each inert in production (the sender is closed, so no token exists):
