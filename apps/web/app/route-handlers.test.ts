@@ -25,8 +25,9 @@ afterEach(() => {
 });
 
 describe('route handlers under app/', () => {
-  it('are exactly the Sentry tunnel and the email link', () => {
+  it('are exactly the Sentry tunnel, the email link and the browser data routes', () => {
     expect(routeFilesUnder('').sort()).toEqual([
+      'api/anime/lists/[kind]/route.ts',
       'auth/verify/route.ts',
       'hikari/route.ts',
     ]);
@@ -34,6 +35,10 @@ describe('route handlers under app/', () => {
 
   it('export only their pinned methods', async () => {
     expect(Object.keys(await import('./auth/verify/route'))).toEqual(['GET']);
+    // GET only, and no segment config: the handler stays dynamic (it reads headers()).
+    expect(Object.keys(await import('./api/anime/lists/[kind]/route'))).toEqual(
+      ['GET'],
+    );
     expect(Object.keys(await import('./hikari/route'))).toEqual(['POST']);
   });
 

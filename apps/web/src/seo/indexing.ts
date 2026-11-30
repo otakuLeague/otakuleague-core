@@ -52,5 +52,10 @@ export function robotsHeaders(indexing: SearchIndexing): RobotsHeaderRule[] {
           source: `${PASSWORD_RESET_LINK.path}/:path*`,
           headers: [{ key: 'X-Robots-Tag', value: 'noindex, nofollow' }],
         },
+        // Browser data route handlers answer JSON for the app, never a page (ADR 0017).
+        {
+          source: '/api/:path*',
+          headers: [{ key: 'X-Robots-Tag', value: 'noindex, nofollow' }],
+        },
       ];
 }

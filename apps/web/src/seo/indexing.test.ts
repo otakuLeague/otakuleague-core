@@ -28,7 +28,7 @@ describe('robotsHeaders', () => {
     ]);
   });
 
-  it('keeps only the AniList id redirect route, check-email, the email link and the reset link out of the index when allowed', () => {
+  it('keeps only the AniList id redirect route, check-email, the email link, the reset link and /api/ out of the index when allowed', () => {
     expect(robotsHeaders('allowed')).toEqual([
       {
         source: '/anime/anilist/:path*',
@@ -44,6 +44,10 @@ describe('robotsHeaders', () => {
       },
       {
         source: '/auth/reset/:path*',
+        headers: [{ key: 'X-Robots-Tag', value: 'noindex, nofollow' }],
+      },
+      {
+        source: '/api/:path*',
         headers: [{ key: 'X-Robots-Tag', value: 'noindex, nofollow' }],
       },
     ]);
