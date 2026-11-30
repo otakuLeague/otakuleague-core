@@ -1173,6 +1173,177 @@ describe('GET /anime/:idSource/:externalId', () => {
     expect(await counts()).toEqual({ anime: 1, ids: 2, snapshots: 2 });
   });
 
+  describe('watchlist safety (OTA-141, ADR 0022)', () => {
+    const MEMBER_ID = '00000000-0000-4000-8000-0000000000a1';
+    const ACTIVITY_ID = '00000000-0000-4000-8000-0000000000b1';
+
+    const animeIdOf = async (malId: number): Promise<string> => {
+      const row = await prisma.animeExternalId.findFirstOrThrow({
+        where: { source: 'MYANIMELIST', externalId: malId },
+      });
+      return row.animeId;
+    };
+    const addMember = () =>
+      prisma.user.create({
+        data: {
+          id: MEMBER_ID,
+          email: 'member@example.test',
+          username: 'Member',
+          usernameKey: 'member',
+          passwordHash: '$argon2id$fake',
+          createdAt: clock.now(),
+          updatedAt: clock.now(),
+        },
+      });
+    const list = (animeId: string) =>
+      prisma.watchlistEntry.create({
+        data: {
+          userId: MEMBER_ID,
+          animeId,
+          status: 'WATCHING',
+          episodesWatched: 0,
+          favourite: false,
+          createdAt: clock.now(),
+          updatedAt: clock.now(),
+        },
+      });
+    const logActivity = (animeId: string) =>
+      prisma.watchlistActivity.create({
+        data: {
+          id: ACTIVITY_ID,
+          userId: MEMBER_ID,
+          animeId,
+          fromStatus: null,
+          toStatus: 'WATCHING',
+          occurredAt: clock.now(),
+        },
+      });
+
+    beforeEach(async () => {
+      await get('/anime/myanimelist/16498').expect(200);
+      await get('/anime/myanimelist/52991').expect(200);
+      await importer.settle();
+      await addMember();
+    });
+
+    it('purges an unlisted anime and keeps a listed one, until its entry is deleted', async () => {
+      const listed = await animeIdOf(16498);
+      await list(listed);
+      clock.advance(31 * DAY_MS);
+
+      expect(await importer.purgeUnviewed()).toBe(1);
+      expect(await prisma.anime.findMany({ select: { id: true } })).toEqual([
+        { id: listed },
+      ]);
+      expect(await prisma.watchlistEntry.count()).toBe(1);
+
+      await prisma.watchlistEntry.deleteMany();
+
+      expect(await importer.purgeUnviewed()).toBe(1);
+      expect(await prisma.anime.count()).toBe(0);
+    });
+
+    it('purges past a full batch of listed anime instead of looping on it', async () => {
+      aniListExtra.push(aotTwin(99001, { english: 'Other', romaji: 'Other' }));
+      await get('/anime/anilist/99001').expect(200);
+      await importer.settle();
+      await list(await animeIdOf(16498));
+      await list(await animeIdOf(52991));
+      clock.advance(31 * DAY_MS);
+
+      expect(await importer.purgeUnviewed(2)).toBe(1);
+      expect(await prisma.anime.count()).toBe(2);
+    });
+
+    it('refuses to delete a listed anime directly', async () => {
+      const animeId = await animeIdOf(16498);
+      await list(animeId);
+
+      await expect(
+        prisma.anime.delete({ where: { id: animeId } }),
+      ).rejects.toMatchObject({ code: 'P2003' });
+    });
+
+    it.each([
+      ['score 0', { score: 0 }],
+      ['score 11', { score: 11 }],
+      ['negative episodes', { episodesWatched: -1 }],
+      ['episodes above 10000', { episodesWatched: 10_001 }],
+      [
+        'finish before start',
+        {
+          startedOn: new Date('2026-02-01'),
+          finishedOn: new Date('2026-01-31'),
+        },
+      ],
+    ])('refuses an entry with %s', async (_name, fields) => {
+      await expect(
+        prisma.watchlistEntry.create({
+          data: {
+            userId: MEMBER_ID,
+            animeId: await animeIdOf(16498),
+            status: 'WATCHING',
+            episodesWatched: 0,
+            favourite: false,
+            createdAt: clock.now(),
+            updatedAt: clock.now(),
+            ...fields,
+          },
+        }),
+      ).rejects.toThrow();
+      expect(await prisma.watchlistEntry.count()).toBe(0);
+    });
+
+    it('refuses an activity row that changes nothing', async () => {
+      await expect(
+        prisma.watchlistActivity.create({
+          data: {
+            id: ACTIVITY_ID,
+            userId: MEMBER_ID,
+            animeId: await animeIdOf(16498),
+            fromStatus: 'DROPPED',
+            toStatus: 'DROPPED',
+            occurredAt: clock.now(),
+          },
+        }),
+      ).rejects.toThrow();
+    });
+
+    it('deletes the entries with an anime a source flags adult, and keeps the activity', async () => {
+      const animeId = await animeIdOf(52991);
+      await list(animeId);
+      await logActivity(animeId);
+      const frieren = record(record(fixture('anilist-frieren')).data).Media;
+      aniListByMalId.set(52991, {
+        data: { Media: { ...record(frieren), isAdult: true } },
+      });
+      clock.advance(8 * DAY_MS);
+
+      await get('/anime/myanimelist/52991').expect(200);
+      await importer.settle();
+
+      expect(
+        await prisma.anime.findUnique({ where: { id: animeId } }),
+      ).toBeNull();
+      expect(await prisma.watchlistEntry.count()).toBe(0);
+      expect(await prisma.watchlistActivity.findMany()).toMatchObject([
+        { id: ACTIVITY_ID, animeId },
+      ]);
+    });
+
+    it('cascades a deleted member to their entries and activity', async () => {
+      const animeId = await animeIdOf(16498);
+      await list(animeId);
+      await logActivity(animeId);
+
+      await prisma.user.delete({ where: { id: MEMBER_ID } });
+
+      expect(await prisma.watchlistEntry.count()).toBe(0);
+      expect(await prisma.watchlistActivity.count()).toBe(0);
+      expect(await prisma.anime.count()).toBe(2);
+    });
+  });
+
   describe('import guard (OTA-173)', () => {
     const MISSING_ID = 888_001;
     const HOUR_MS = 60 * 60 * 1000;
