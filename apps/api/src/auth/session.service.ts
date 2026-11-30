@@ -57,15 +57,19 @@ export class SessionService {
   /**
    * A fresh token from Random (never from the client: no fixation), stored only as its SHA-256.
    * The epoch is the one read with the password hash, so a password reset racing this sign-in
-   * leaves a session that is already revoked (ADR 0015). Logs nothing.
+   * leaves a session that is already revoked (ADR 0015). `db` is a caller's transaction when the
+   * session must commit with other writes (a password change, OTA-180). Logs nothing.
    */
-  async create(owner: SessionOwner): Promise<IssuedSession> {
+  async create(
+    owner: SessionOwner,
+    db: Prisma.TransactionClient = this.prisma,
+  ): Promise<IssuedSession> {
     const sessionToken = this.random
       .bytes(SESSION_TOKEN_BYTES)
       .toString('base64url');
     const createdAt = this.clock.now();
     const expiresAt = new Date(createdAt.getTime() + SESSION_IDLE_MS);
-    await this.prisma.session.create({
+    await db.session.create({
       data: {
         id: this.random.uuid(),
         tokenHash: hashSessionToken(sessionToken),

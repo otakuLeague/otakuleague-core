@@ -246,6 +246,9 @@ export function confirmPasswordHits(
   return hits as RateLimitHits;
 }
 
+/** A signed-in route's two keys, in accountHits' order. */
+export type AccountHits = readonly [RateLimitHit, RateLimitHit] & RateLimitHits;
+
 /**
  * A signed-in route's keys: the IP (the very key perIpHits gives the route, no /48: every attempt
  * needs a verified account's session) under PER_IP_LIMITS, then the account under ACCOUNT_LIMITS.
@@ -256,7 +259,7 @@ export function accountHits(
   route: AccountRoute,
   ip: ClientIpKey,
   userId: string,
-): RateLimitHits {
+): AccountHits {
   const hits: readonly [RateLimitHit, RateLimitHit] = [
     {
       key: rateLimitKey(hmacKey, route, 'ip', [ip]),
@@ -267,7 +270,7 @@ export function accountHits(
       rule: ACCOUNT_LIMITS[route],
     },
   ];
-  return hits as RateLimitHits;
+  return hits as AccountHits;
 }
 
 export type RateLimitDecision =
