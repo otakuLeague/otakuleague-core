@@ -21,6 +21,20 @@ import { AUTH_TOKEN_BYTES, hashAuthToken } from './sign-up-rules';
 /** A reset link works for one hour from the request that issued it (ADR 0015, ADR 0021). */
 export const PASSWORD_RESET_TOKEN_TTL_MS = 3_600_000;
 
+/**
+ * ADR 0021 gate c: a request within 15 min of an unused token's `created_at` is swallowed, so the
+ * live link survives and the inbox is not flooded. Shorter than the TTL, so a cooled link works.
+ */
+export const PASSWORD_RESET_COOLDOWN_MS = 900_000;
+
+/** One request's instant and the two times derived from it, as ISO strings for `::timestamptz`. */
+interface ResetTokenTimes {
+  readonly now: string;
+  readonly expiresAt: string;
+  /** now - PASSWORD_RESET_COOLDOWN_MS: an unused token created after it cools the request. */
+  readonly cooldownCutoff: string;
+}
+
 export interface PasswordResetRequestAttempt {
   /** As typed; PasswordResetRequestDto checked its normalised shape, normalised here before the read. */
   readonly email: string;
@@ -102,10 +116,12 @@ export class PasswordResetService {
    * POST /auth/password-reset/request (ADR 0021 Decision 1). Order, never reordered: the attempt is
    * counted per IP (then per /48 for IPv6); a closed sender is `accepted` with nothing written; one
    * instant; `normaliseIdentifier`; the token drawn in every branch; one transaction that locks the
-   * confirmed account by email and upserts its one reset token (a new hash cancels the older link).
-   * Only a confirmed account gets a mail, through `AuthEmailDispatcher` after the answer. No hash,
-   * no read of `password_hash`, no counter keyed by the email; logs nothing but a failed send (user
-   * id only, in the dispatcher). Database errors propagate (503): never a silent pass.
+   * confirmed account by email, reads whether its unused reset token is under 15 min old (gate c:
+   * then nothing is written or sent, the live link survives), else upserts its one reset token (a
+   * new hash cancels the older link). Only a confirmed account past its cooldown gets a mail,
+   * through `AuthEmailDispatcher` after the answer. A cooled request still spent its IP counter. No
+   * hash, no read of `password_hash`, no counter keyed by the email; logs nothing but a failed send
+   * (user id only, in the dispatcher). Database errors propagate (503): never a silent pass.
    */
   async requestReset(
     attempt: PasswordResetRequestAttempt,
@@ -116,19 +132,21 @@ export class PasswordResetService {
     if (decision.kind === 'limited') return rateLimited(decision);
     // Decision 4: the same 202 as an open sender, after the counter, before any token is written.
     if (!this.mails.canSend()) return ACCEPTED;
-    const instant = this.clock.now();
-    const now = instant.toISOString();
-    const expiresAt = new Date(
-      instant.getTime() + PASSWORD_RESET_TOKEN_TTL_MS,
-    ).toISOString();
+    const instant = this.clock.now().getTime();
+    const times: ResetTokenTimes = {
+      now: new Date(instant).toISOString(),
+      expiresAt: new Date(instant + PASSWORD_RESET_TOKEN_TTL_MS).toISOString(),
+      cooldownCutoff: new Date(
+        instant - PASSWORD_RESET_COOLDOWN_MS,
+      ).toISOString(),
+    };
     const email = normaliseIdentifier(attempt.email);
     // Drawn whatever the address: the silent cases cost what the known one costs, bar one upsert.
     const token = this.random.bytes(AUTH_TOKEN_BYTES).toString('base64url');
     const userId = await this.issueResetToken(
       email,
       hashAuthToken(token),
-      now,
-      expiresAt,
+      times,
     );
     if (userId !== null) {
       // The read matched `email = <this value>`, so it is the stored address.
@@ -247,18 +265,19 @@ export class PasswordResetService {
   }
 
   /**
-   * Two statements, locks in the order app_user, auth_token (sign-up's, resend's and the
+   * Three statements, locks in the order app_user, auth_token (sign-up's, resend's and the
    * cleanup's order). The user lock makes a racing cleanup or account change that commits first
-   * win: READ COMMITTED re-checks the WHERE on the new row version. The upsert overwrites hash and
-   * times and clears `used_at`, so one row per account remains and the older link dies; it never
-   * names `binding_hash` (NULL: a reset token has no binding, an SQL CHECK says so). Returns the
-   * user id, or null when no confirmed account has this address.
+   * win: READ COMMITTED re-checks the WHERE on the new row version. The cooldown read (gate c) is a
+   * plain indexed read after that lock and never locks the token row. The upsert overwrites hash
+   * and times (`created_at` too, which restarts the cooldown) and clears `used_at`, so one row per
+   * account remains and the older link dies; it never names `binding_hash` (NULL: a reset token
+   * has no binding, an SQL CHECK says so). Returns the user id, or null when no confirmed account
+   * has this address or its unused token is cooling down (nothing written then).
    */
   private async issueResetToken(
     email: NormalisedIdentifier,
     tokenHash: Uint8Array<ArrayBuffer>,
-    now: string,
-    expiresAt: string,
+    times: ResetTokenTimes,
   ): Promise<string | null> {
     return this.prisma.$transaction(
       async (tx): Promise<string | null> => {
@@ -269,10 +288,18 @@ export class PasswordResetService {
         WHERE email = ${email} AND email_verified_at IS NOT NULL
         FOR UPDATE`;
         if (account === undefined) return null;
+        // Gate c. Its own statement, never a join in the read above: after a lock wait READ
+        // COMMITTED re-reads only the locked row, so the join would miss the token a request queued
+        // ahead of this one just committed. A new statement takes a new snapshot and sees it.
+        const [cooling] = await tx.$queryRaw<{ cooling: number }[]>`
+        SELECT 1 AS cooling FROM auth_token
+        WHERE user_id = ${account.id}::uuid AND purpose = 'PASSWORD_RESET'::auth_token_purpose
+          AND used_at IS NULL AND created_at > ${times.cooldownCutoff}::timestamptz`;
+        if (cooling !== undefined) return null;
         await tx.$executeRaw`
         INSERT INTO auth_token (token_hash, purpose, user_id, created_at, expires_at)
         VALUES (${tokenHash}::bytea, 'PASSWORD_RESET'::auth_token_purpose, ${account.id}::uuid,
-          ${now}::timestamptz, ${expiresAt}::timestamptz)
+          ${times.now}::timestamptz, ${times.expiresAt}::timestamptz)
         ON CONFLICT (user_id, purpose) DO UPDATE SET token_hash = EXCLUDED.token_hash,
           created_at = EXCLUDED.created_at, expires_at = EXCLUDED.expires_at, used_at = NULL`;
         return account.id;

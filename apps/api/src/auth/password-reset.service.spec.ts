@@ -13,7 +13,11 @@ import {
 } from './auth-rate-limit-rules';
 import type { AuthRateLimiter } from './auth-rate-limiter';
 import { AUTH_BUSY, type PasswordHasher } from './password-hasher';
-import { PasswordResetService } from './password-reset.service';
+import {
+  PASSWORD_RESET_COOLDOWN_MS,
+  PASSWORD_RESET_TOKEN_TTL_MS,
+  PasswordResetService,
+} from './password-reset.service';
 import type { SessionService } from './session.service';
 import { hashAuthToken } from './sign-up-rules';
 
@@ -87,6 +91,85 @@ function setup(options: {
 
 /** Each statement's text with `?` for its values, so a test can read its predicates. */
 const textOf = (call: Sql | undefined): string => call?.[0].join('?') ?? '';
+
+describe('PasswordResetService.requestReset: the cooldown (ADR 0021 gate c)', () => {
+  /** A confirmed account whose cooldown read finds `cooling` rows. */
+  function setupRequest(cooling: readonly object[]) {
+    const queryRaw = vi
+      .fn<(...sql: Sql) => Promise<unknown[]>>()
+      .mockResolvedValueOnce([{ id: USER_ID }])
+      .mockResolvedValueOnce([...cooling]);
+    const executeRaw = vi.fn<(...sql: Sql) => Promise<number>>(() =>
+      Promise.resolve(1),
+    );
+    const tx = { $queryRaw: queryRaw, $executeRaw: executeRaw };
+    const dispatch = vi.fn();
+    const service = new PasswordResetService(
+      {
+        $transaction: (work: (client: typeof tx) => Promise<unknown>) =>
+          work(tx),
+      } as unknown as PrismaService,
+      {
+        check: () => Promise.resolve({ kind: 'allowed' }),
+      } as unknown as AuthRateLimiter,
+      { hmacKey: () => HMAC_KEY },
+      { canSend: () => true, dispatch } as unknown as AuthEmailDispatcher,
+      {} as PasswordHasher,
+      {} as SessionService,
+      { now: () => NOW },
+      { uuid: () => USER_ID, bytes: (size) => Buffer.alloc(size, 7) },
+    );
+    return { service, queryRaw, executeRaw, dispatch };
+  }
+  const attempt = { email: 'member1@example.test', ip: IP };
+
+  it('locks the account, then reads its unused token created after exactly now - 15 min, then upserts', async () => {
+    const { service, queryRaw, executeRaw, dispatch } = setupRequest([]);
+
+    await expect(service.requestReset(attempt)).resolves.toEqual({
+      kind: 'accepted',
+    });
+
+    const [lock, cooldown] = queryRaw.mock.calls;
+    expect(textOf(lock)).toContain('FOR UPDATE');
+    expect(cooldown?.slice(1)).toEqual([USER_ID, '2026-11-29T11:45:00.000Z']);
+    for (const clause of [
+      "purpose = 'PASSWORD_RESET'",
+      'used_at IS NULL',
+      'created_at > ?::timestamptz',
+    ]) {
+      expect(textOf(cooldown)).toContain(clause);
+    }
+    expect(textOf(cooldown)).not.toMatch(/FOR UPDATE|JOIN|INSERT|DELETE/);
+    expect(textOf(executeRaw.mock.calls[0])).toContain(
+      'INSERT INTO auth_token',
+    );
+    const order = [
+      queryRaw.mock.invocationCallOrder[0],
+      queryRaw.mock.invocationCallOrder[1],
+      executeRaw.mock.invocationCallOrder[0],
+    ].map((call) => call ?? 0);
+    expect(order).toEqual([...order].sort((a, b) => a - b));
+    expect(dispatch).toHaveBeenCalledOnce();
+  });
+
+  it('answers a cooled request accepted with no write and no mail', async () => {
+    const { service, executeRaw, dispatch } = setupRequest([{ cooling: 1 }]);
+
+    await expect(service.requestReset(attempt)).resolves.toEqual({
+      kind: 'accepted',
+    });
+    expect(executeRaw).not.toHaveBeenCalled();
+    expect(dispatch).not.toHaveBeenCalled();
+  });
+
+  it('cools for 15 min, less than a token lives, so a cooled link still works', () => {
+    expect(PASSWORD_RESET_COOLDOWN_MS).toBe(15 * 60_000);
+    expect(PASSWORD_RESET_COOLDOWN_MS).toBeLessThan(
+      PASSWORD_RESET_TOKEN_TTL_MS,
+    );
+  });
+});
 
 describe('PasswordResetService.checkToken', () => {
   it('counts the IP under password-reset-token first, then reads the SHA-256 of the token at the clock instant: live', async () => {
