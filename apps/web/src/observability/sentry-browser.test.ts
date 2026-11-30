@@ -4,6 +4,10 @@ import path from 'node:path';
 import { PASSWORD_RESET_LINK } from '@otakuleague/shared-types';
 import * as Sentry from '@sentry/nextjs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import {
+  captureResetLinkFragment,
+  takeResetLinkFragment,
+} from '../auth/reset-link-fragment';
 import { BROWSER_SENTRY_OPTIONS, SENTRY_TUNNEL_PATH } from './sentry';
 
 // Vitest resolves @sentry/nextjs to its Node build; the browser bundle gets the "browser" export.
@@ -31,6 +35,15 @@ const SECRETS = {
 
 const DSN = 'https://publickey@o1.ingest.de.sentry.io/42';
 const INITIAL_URL = window.location.href;
+const RESET_TOKEN = 'fake-reset_token-Zx9Kq2Lm7Wv4Bn8Hr3Td6Yp1Fs';
+
+/** The one browser init, read as text. */
+function instrumentationSource(): string {
+  return readFileSync(
+    path.resolve(__dirname, '../../instrumentation-client.ts'),
+    'utf8',
+  );
+}
 
 interface SentEnvelope {
   readonly url: string;
@@ -111,7 +124,7 @@ describe('browser Sentry options', () => {
 
   // ADR 0021 Decision 6: the SDK's urlQueryParams filter keeps a fragment, so only our scrubbers cut it.
   it('never sends the reset token from the page URL or a navigation breadcrumb', async () => {
-    const token = 'fake-reset_token-Zx9Kq2Lm7Wv4Bn8Hr3Td6Yp1Fs';
+    const token = RESET_TOKEN;
     expect(token).toMatch(/^[A-Za-z0-9_-]{43}$/);
     const { path, tokenParam } = PASSWORD_RESET_LINK;
     const sent = recordEnvelopes();
@@ -178,11 +191,67 @@ describe('browser Sentry options', () => {
       'tunnel',
     ]);
     // Read as text: the one browser init passes these options and nothing else.
-    const instrumentation = readFileSync(
-      path.resolve(__dirname, '../../instrumentation-client.ts'),
-      'utf8',
-    );
+    const instrumentation = instrumentationSource();
     expect(instrumentation.match(/Sentry\.init\(/g)).toEqual(['Sentry.init(']);
     expect(instrumentation).toContain('Sentry.init(BROWSER_SENTRY_OPTIONS);');
+  });
+
+  // ADR 0021 Addendum 1h: the gate is the first statement, top level, outside the DSN branch.
+  it('strips the reset link before anything else in instrumentation-client.ts', () => {
+    const instrumentation = instrumentationSource();
+    const statements = instrumentation
+      .replace(/^import [\s\S]*? from '[^']+';$/gm, '')
+      .split('\n')
+      .filter((line) => line.trim() !== '' && !line.startsWith('//'));
+    expect(statements[0]).toBe('captureResetLinkFragment(window);');
+    expect(instrumentation.match(/captureResetLinkFragment\(/g)).toEqual([
+      'captureResetLinkFragment(',
+    ]);
+    expect(
+      instrumentation.indexOf('captureResetLinkFragment(window);'),
+    ).toBeLessThan(instrumentation.indexOf('if (SENTRY_DSN'));
+  });
+
+  it('never sees the reset token once the gate ran before Sentry.init', async () => {
+    const { path, tokenParam } = PASSWORD_RESET_LINK;
+    window.history.replaceState(
+      null,
+      '',
+      `${path}#${tokenParam}=${RESET_TOKEN}`,
+    );
+    captureResetLinkFragment(window);
+    // A real page has no client before init; earlier tests' clients recorded the setup navigation.
+    Sentry.getIsolationScope().clearBreadcrumbs();
+    Sentry.getCurrentScope().clearBreadcrumbs();
+    const sent = recordEnvelopes();
+    const raw: string[] = [];
+    Sentry.init({
+      ...BROWSER_SENTRY_OPTIONS,
+      dsn: DSN,
+      beforeSend: (event) => {
+        raw.push(JSON.stringify(event));
+        return BROWSER_SENTRY_OPTIONS.beforeSend(event);
+      },
+      beforeBreadcrumb: (breadcrumb) => {
+        raw.push(JSON.stringify(breadcrumb));
+        return BROWSER_SENTRY_OPTIONS.beforeBreadcrumb(breadcrumb);
+      },
+    });
+
+    window.history.pushState(null, '', `${path}/password`);
+    Sentry.captureException(new Error('reset page failed'));
+    await Sentry.flush(2000);
+
+    expect(takeResetLinkFragment()).toEqual({
+      kind: 'token',
+      token: RESET_TOKEN,
+    });
+    expect(eventEnvelopes(sent)).toHaveLength(1);
+    expect(raw.join('\n')).toContain(
+      `"from":"${path}","to":"${path}/password"`,
+    );
+    expect(
+      [...raw, ...sent.map((request) => request.body)].join('\n'),
+    ).not.toContain(RESET_TOKEN);
   });
 });
