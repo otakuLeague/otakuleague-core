@@ -164,4 +164,10 @@ describe('openPasswordResetLinkAction', () => {
     expect(mocks.headers).not.toHaveBeenCalled();
     expectNoSideEffect();
   });
+
+  it('exports only openPasswordResetLinkAction (every export is a public endpoint)', async () => {
+    expect(
+      Object.keys(await import('./open-password-reset-link-action')),
+    ).toEqual(['openPasswordResetLinkAction']);
+  });
 });

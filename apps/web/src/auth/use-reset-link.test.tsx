@@ -54,6 +54,24 @@ const settled = (step: () => void) =>
   });
 const strict = (ui: ReactNode) => <StrictMode>{ui}</StrictMode>;
 
+/** The action's answer, held until the test sends it. */
+function pendingAnswer(): (state: OpenResetLinkState) => void {
+  let answer: (state: OpenResetLinkState) => void = () => undefined;
+  action.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+  return (state) => answer(state);
+}
+
+const spyOnConsole = () =>
+  (['log', 'info', 'warn', 'error', 'debug'] as const).map((method) =>
+    vi.spyOn(console, method),
+  );
+
+const inActivity = (mode: 'visible' | 'hidden') => (
+  <Activity mode={mode}>
+    <Probe />
+  </Activity>
+);
+
 const expectTokenNowhere = () => {
   expect(document.documentElement.outerHTML).not.toContain(TOKEN);
   expect(window.location.href).not.toContain(TOKEN);
@@ -74,8 +92,7 @@ afterEach(() => {
 describe('useResetLink', () => {
   it('under StrictMode takes the fragment once, posts the token once, then goes from opening to ready', async () => {
     openLink(`#${tokenParam}=${TOKEN}`);
-    let answer: (state: OpenResetLinkState) => void = () => undefined;
-    action.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    const answer = pendingAnswer();
 
     render(strict(<Probe />));
 
@@ -126,9 +143,7 @@ describe('useResetLink', () => {
   ])(
     'turns %s into %s, never retried, with no console call',
     async (_, thrown, kind) => {
-      const consoleCalls = (
-        ['log', 'info', 'warn', 'error', 'debug'] as const
-      ).map((method) => vi.spyOn(console, method));
+      const consoleCalls = spyOnConsole();
       openLink(`#${tokenParam}=${TOKEN}`);
       action.mockRejectedValue(thrown);
       await settled(() => render(strict(<Probe />)));
@@ -142,16 +157,11 @@ describe('useResetLink', () => {
 
   it('takes and posts nothing more on a re-render or an Activity hide; a fresh mount reads absent', async () => {
     openLink(`#${tokenParam}=${TOKEN}`);
-    const view = (mode: 'visible' | 'hidden') => (
-      <Activity mode={mode}>
-        <Probe />
-      </Activity>
-    );
-    const { rerender, unmount } = render(view('visible'));
+    const { rerender, unmount } = render(inActivity('visible'));
     await settled(() => {
-      rerender(view('visible'));
-      rerender(view('hidden'));
-      rerender(view('visible'));
+      rerender(inActivity('visible'));
+      rerender(inActivity('hidden'));
+      rerender(inActivity('visible'));
     });
 
     expect(shown()).toEqual({ kind: 'ready' });
@@ -160,6 +170,29 @@ describe('useResetLink', () => {
     await settled(() => render(<Probe />));
     expect(shown()).toEqual({ kind: 'absent' });
     expect([takes.mock.calls.length, action.mock.calls.length]).toEqual([2, 1]);
+  });
+
+  it('keeps an answer that lands while hidden in an Activity, with one POST', async () => {
+    openLink(`#${tokenParam}=${TOKEN}`);
+    const answer = pendingAnswer();
+    const { rerender } = render(inActivity('visible'));
+    rerender(inActivity('hidden'));
+    await settled(() => answer({ kind: 'ready' }));
+    await settled(() => rerender(inActivity('visible')));
+
+    expect(shown()).toEqual({ kind: 'ready' });
+    expect([takes.mock.calls.length, action.mock.calls.length]).toEqual([1, 1]);
+  });
+
+  it('unmounted before the answer, throws nothing and logs nothing', async () => {
+    const consoleCalls = spyOnConsole();
+    openLink(`#${tokenParam}=${TOKEN}`);
+    const answer = pendingAnswer();
+    render(strict(<Probe />)).unmount();
+    await settled(() => answer({ kind: 'ready' }));
+
+    expect(action).toHaveBeenCalledTimes(1);
+    expect(consoleCalls.flatMap((spy) => spy.mock.calls)).toEqual([]);
   });
 
   it('renders opening on the server, with 0 takes and 0 POSTs', () => {
