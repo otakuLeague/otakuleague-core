@@ -61,12 +61,14 @@ enum AnimeSeason {
 }
 
 model Anime {
-  id           String                @id @db.Uuid
-  createdAt    DateTime              @map("created_at") @db.Timestamptz(3)
+  id               String                @id @db.Uuid
+  createdAt        DateTime              @map("created_at") @db.Timestamptz(3)
   // Drives the cache purge: an anime nobody opened for 30 days is deleted (ADR 0006).
-  lastViewedAt DateTime              @map("last_viewed_at") @db.Timestamptz(3)
-  externalIds  AnimeExternalId[]
-  snapshots    AnimeSourceSnapshot[]
+  lastViewedAt     DateTime              @map("last_viewed_at") @db.Timestamptz(3)
+  externalIds      AnimeExternalId[]
+  snapshots        AnimeSourceSnapshot[]
+  // RESTRICT (ADR 0022): the purge skips listed anime; removal deletes their entries first.
+  watchlistEntries WatchlistEntry[]
 
   @@index([lastViewedAt])
   @@map("anime")
@@ -245,25 +247,27 @@ model AnimeFranchiseOverride {
 // CHECK constraints (migration auth_sessions): email in lower case, token_hash of 32 bytes.
 
 model User {
-  id               String      @id @db.Uuid
+  id                String              @id @db.Uuid
   // Stored normalised, so the unique index is the duplicate check.
-  email            String      @unique
+  email             String              @unique
   // As typed; usernameKey (lower case) is what must be unique.
-  username         String
-  usernameKey      String      @unique @map("username_key")
+  username          String
+  usernameKey       String              @unique @map("username_key")
   // argon2id PHC string, never the password.
-  passwordHash     String      @map("password_hash")
-  emailVerifiedAt  DateTime?   @map("email_verified_at") @db.Timestamptz(3)
+  passwordHash      String              @map("password_hash")
+  emailVerifiedAt   DateTime?           @map("email_verified_at") @db.Timestamptz(3)
   // A pending sign-up's deadline (ADR 0015): set to now + PENDING_SIGN_UP_TTL by every submit
   // and resend, cleared on verification. The cleanup deletes an unverified user only once it is
   // past; null (every user created before slice 1e) is never deleted.
-  pendingExpiresAt DateTime?   @map("pending_expires_at") @db.Timestamptz(3)
+  pendingExpiresAt  DateTime?           @map("pending_expires_at") @db.Timestamptz(3)
   // Raised to sign out every device: a session is valid only while it holds this value.
-  sessionEpoch     Int         @default(0) @map("session_epoch")
-  createdAt        DateTime    @map("created_at") @db.Timestamptz(3)
-  updatedAt        DateTime    @map("updated_at") @db.Timestamptz(3)
-  sessions         Session[]
-  authTokens       AuthToken[]
+  sessionEpoch      Int                 @default(0) @map("session_epoch")
+  createdAt         DateTime            @map("created_at") @db.Timestamptz(3)
+  updatedAt         DateTime            @map("updated_at") @db.Timestamptz(3)
+  sessions          Session[]
+  authTokens        AuthToken[]
+  watchlistEntries  WatchlistEntry[]
+  watchlistActivity WatchlistActivity[]
 
   @@map("app_user")
 }
@@ -328,4 +332,51 @@ model UsernameHold {
   expiresAt   DateTime @map("expires_at") @db.Timestamptz(3)
 
   @@map("auth_username_hold")
+}
+
+enum WatchlistStatus {
+  WATCHING
+  COMPLETED
+  ON_HOLD
+  DROPPED
+  PLANNED
+
+  @@map("watchlist_status")
+}
+
+// A member's entry for one anime (ADR 0022). Timestamps come from Clock, so no database default.
+// CHECK constraints (migration watchlist): episodes_watched >= 0, score 1 to 10, finished_on not
+// before started_on.
+model WatchlistEntry {
+  userId          String          @map("user_id") @db.Uuid
+  user            User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  animeId         String          @map("anime_id") @db.Uuid
+  anime           Anime           @relation(fields: [animeId], references: [id], onDelete: Restrict)
+  status          WatchlistStatus
+  episodesWatched Int             @map("episodes_watched")
+  score           Int?            @db.SmallInt
+  favourite       Boolean
+  startedOn       DateTime?       @map("started_on") @db.Date
+  finishedOn      DateTime?       @map("finished_on") @db.Date
+  createdAt       DateTime        @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime        @map("updated_at") @db.Timestamptz(3)
+
+  @@id([userId, animeId])
+  @@index([animeId])
+  @@map("watchlist_entry")
+}
+
+// Append-only log of status changes. animeId has no foreign key on purpose: the log outlives the
+// entry and the anime (ADR 0022); only deleting the account removes it.
+model WatchlistActivity {
+  id         String           @id @db.Uuid
+  userId     String           @map("user_id") @db.Uuid
+  user       User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  animeId    String           @map("anime_id") @db.Uuid
+  fromStatus WatchlistStatus? @map("from_status")
+  toStatus   WatchlistStatus  @map("to_status")
+  occurredAt DateTime         @map("occurred_at") @db.Timestamptz(3)
+
+  @@index([userId, occurredAt])
+  @@map("watchlist_activity")
 }

@@ -1173,6 +1173,120 @@ describe('GET /anime/:idSource/:externalId', () => {
     expect(await counts()).toEqual({ anime: 1, ids: 2, snapshots: 2 });
   });
 
+  describe('watchlist safety (OTA-141, ADR 0022)', () => {
+    const MEMBER_ID = '00000000-0000-4000-8000-0000000000a1';
+    const ACTIVITY_ID = '00000000-0000-4000-8000-0000000000b1';
+
+    const animeIdOf = async (malId: number): Promise<string> => {
+      const row = await prisma.animeExternalId.findFirstOrThrow({
+        where: { source: 'MYANIMELIST', externalId: malId },
+      });
+      return row.animeId;
+    };
+    const addMember = () =>
+      prisma.user.create({
+        data: {
+          id: MEMBER_ID,
+          email: 'member@example.test',
+          username: 'Member',
+          usernameKey: 'member',
+          passwordHash: '$argon2id$fake',
+          createdAt: clock.now(),
+          updatedAt: clock.now(),
+        },
+      });
+    const list = (animeId: string) =>
+      prisma.watchlistEntry.create({
+        data: {
+          userId: MEMBER_ID,
+          animeId,
+          status: 'WATCHING',
+          episodesWatched: 0,
+          favourite: false,
+          createdAt: clock.now(),
+          updatedAt: clock.now(),
+        },
+      });
+    const logActivity = (animeId: string) =>
+      prisma.watchlistActivity.create({
+        data: {
+          id: ACTIVITY_ID,
+          userId: MEMBER_ID,
+          animeId,
+          fromStatus: null,
+          toStatus: 'WATCHING',
+          occurredAt: clock.now(),
+        },
+      });
+
+    beforeEach(async () => {
+      await get('/anime/myanimelist/16498').expect(200);
+      await get('/anime/myanimelist/52991').expect(200);
+      await importer.settle();
+      await addMember();
+    });
+
+    it('purges an unlisted anime and keeps a listed one, until its entry is deleted', async () => {
+      const listed = await animeIdOf(16498);
+      await list(listed);
+      clock.advance(31 * DAY_MS);
+
+      expect(await importer.purgeUnviewed()).toBe(1);
+      expect(await prisma.anime.findMany({ select: { id: true } })).toEqual([
+        { id: listed },
+      ]);
+      expect(await prisma.watchlistEntry.count()).toBe(1);
+
+      await prisma.watchlistEntry.deleteMany();
+
+      expect(await importer.purgeUnviewed()).toBe(1);
+      expect(await prisma.anime.count()).toBe(0);
+    });
+
+    it('purges past a full batch of listed anime instead of looping on it', async () => {
+      await list(await animeIdOf(16498));
+      await list(await animeIdOf(52991));
+      clock.advance(31 * DAY_MS);
+
+      expect(await importer.purgeUnviewed()).toBe(0);
+      expect(await prisma.anime.count()).toBe(2);
+    });
+
+    it('deletes the entries with an anime a source flags adult, and keeps the activity', async () => {
+      const animeId = await animeIdOf(52991);
+      await list(animeId);
+      await logActivity(animeId);
+      const frieren = record(record(fixture('anilist-frieren')).data).Media;
+      aniListByMalId.set(52991, {
+        data: { Media: { ...record(frieren), isAdult: true } },
+      });
+      clock.advance(8 * DAY_MS);
+
+      await get('/anime/myanimelist/52991').expect(200);
+      await importer.settle();
+
+      expect(
+        await prisma.anime.findUnique({ where: { id: animeId } }),
+      ).toBeNull();
+      expect(await prisma.watchlistEntry.count()).toBe(0);
+      expect(await prisma.watchlistActivity.findMany()).toMatchObject([
+        { id: ACTIVITY_ID, animeId },
+      ]);
+    });
+
+    it('cascades a deleted member to their entries and activity', async () => {
+      const animeId = await animeIdOf(16498);
+      await list(animeId);
+      await logActivity(animeId);
+
+      await prisma.user.delete({ where: { id: MEMBER_ID } });
+
+      expect(await prisma.watchlistEntry.count()).toBe(0);
+      expect(await prisma.watchlistActivity.count()).toBe(0);
+      expect(await prisma.anime.count()).toBe(2);
+    });
+  });
+
   describe('import guard (OTA-173)', () => {
     const MISSING_ID = 888_001;
     const HOUR_MS = 60 * 60 * 1000;

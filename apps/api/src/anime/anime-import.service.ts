@@ -229,7 +229,8 @@ export class AnimeImportService implements OnModuleDestroy {
   }
 
   /**
-   * ADR 0006: delete what nobody opened for 30 days, in batches so a mass expiry never holds
+   * ADR 0006: delete what nobody opened for 30 days and no member lists (ADR 0022: in the
+   * read too, or a full batch of listed anime would loop forever), in batches so a mass expiry never holds
    * one long transaction. Returns the number of anime deleted.
    */
   async purgeUnviewed(): Promise<number> {
@@ -237,7 +238,7 @@ export class AnimeImportService implements OnModuleDestroy {
     let total = 0;
     for (;;) {
       const batch = await this.prisma.anime.findMany({
-        where: { lastViewedAt: { lt: cutoff } },
+        where: { lastViewedAt: { lt: cutoff }, watchlistEntries: { none: {} } },
         select: { id: true },
         take: PURGE_BATCH,
       });
@@ -246,6 +247,7 @@ export class AnimeImportService implements OnModuleDestroy {
         where: {
           id: { in: batch.map(({ id }) => id) },
           lastViewedAt: { lt: cutoff },
+          watchlistEntries: { none: {} },
         },
       });
       total += count;
@@ -601,7 +603,11 @@ export class AnimeImportService implements OnModuleDestroy {
     await this.prisma.$transaction([
       ...(animeId === null
         ? []
-        : [this.prisma.anime.deleteMany({ where: { id: animeId } })]),
+        : [
+            // ADR 0022: the entries go first (RESTRICT); their activity rows stay.
+            this.prisma.watchlistEntry.deleteMany({ where: { animeId } }),
+            this.prisma.anime.deleteMany({ where: { id: animeId } }),
+          ]),
       ...(anilist === undefined
         ? []
         : [
