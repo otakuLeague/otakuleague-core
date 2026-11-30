@@ -132,6 +132,20 @@ export interface PasswordResetConfirmRequest extends PasswordResetCheckRequest {
   readonly newPassword: string;
 }
 
+/**
+ * POST /me/password body (ADR 0015 Addendum Settings, Decision 5): exactly these two keys, sent
+ * only by the web server. The member comes from the session, never from the body.
+ */
+export interface ChangePasswordRequest {
+  /** As typed, at most `PASSWORD_RAW_MAX` UTF-16 units; checked against the stored hash. */
+  readonly currentPassword: string;
+  /** As typed, at most `PASSWORD_RAW_MAX` UTF-16 units; the API applies sign-up's rules. */
+  readonly newPassword: string;
+}
+
+/** POST /me/password 200 body: the one new session; every other one of the member has ended. */
+export type ChangePasswordResponse = SignInResponse;
+
 /** POST /auth/email-verification/confirm body (ADR 0020 Addendum 1e-ii). Sent only by the web server. */
 export interface EmailVerificationConfirmRequest {
   /** The emailed token, as the link carried it; at most 128 characters. */
