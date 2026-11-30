@@ -1,17 +1,17 @@
 # Progress (handoff)
 Rewritten at the end of every session by `/ship` or `/wrap`. Max ~40 lines. Read this first; don't re-explore the repo.
-Updated: 2026-11-30 (OTA-140 slice 1g)
+Updated: 2026-11-30 (OTA-140 slice 1h)
 ## Current milestone
 W5 My List, after W4 Accounts (OTA-139, Done in Linear 2026-11-29). OTA-186 (local mail, Mailpit) Done in Linear: slice 1 merged as #163.
-Done: catalog list API (OTA-135, 177, 190), OTA-137 slice 1, OTA-136 Home slice 1, OTA-184 slice 1 (ADR 0017), OTA-189 A–C, OTA-139 slices 1a–1f-vii-b, OTA-186 slice 1 (#163), OTA-207 throttle for Server Action POSTs (#135, #145, #146), OTA-212 design (#158), OTA-223 verify throttle (#157), OTA-224 (#159), OTA-220 (#160), OTA-209 (#161), OTA-140 slices 1a–1f (#164–#169), OTA-197, 199–204, earlier W3/W7 slices.
+Done: catalog list API (OTA-135, 177, 190), OTA-137 slice 1, OTA-136 Home slice 1, OTA-184 slice 1 (ADR 0017), OTA-189 A–C, OTA-139 slices 1a–1f-vii-b, OTA-186 slice 1 (#163), OTA-207 throttle for Server Action POSTs (#135, #145, #146), OTA-212 design (#158), OTA-223 verify throttle (#157), OTA-224 (#159), OTA-220 (#160), OTA-209 (#161), OTA-140 slices 1a–1g (#164–#170), OTA-197, 199–204, earlier W3/W7 slices.
 ## Last session
-OTA-140 slice 1g (`feat/OTA-140-g-password-changed-mail`, PR pending): a `password_changed` mail (no token, link or username) after every confirm the API saw commit; the address comes from `RETURNING email` on the user update; dispatched after COMMIT, never behind `canSend()`. Details and open gate (b) items in `docs/progress/OTA-140.md`.
+OTA-140 slice 1h (`feat/OTA-140-h-web-reset-page`, PR pending): boot gate `apps/web/src/auth/reset-link-fragment.ts`, called first in `instrumentation-client.ts`, strips `/auth/reset#token=` (and any query) before Sentry and the router and holds the token once (dropped on `pagehide` or off-path). No caller yet. Decisions D1–D5 in ADR 0021 Addendum 1h; details and exit checks in `docs/progress/OTA-140.md`.
 ## In progress
-- OTA-140 1g in PR. Next: web reset page (reads fragment, strips at once, then posts; never copies the reset URL into `next` or another param); then gates (e), (f).
+- OTA-140 1h in PR. Next: 1i link state + `ol_reset` cookie + `openPasswordResetLinkAction`, 1j `/auth/reset` page (closes gate a), 1k–1n confirm and request; then gates (e), (f).
 - OTA-139 follow-up vii-c: typed email on `/auth/verify/expired` and on check-email once the flash is gone. Beta checks: pre-hydration POST answers with the state and carries `Origin`; VoiceOver/NVDA read `sent`.
 - OTA-213 build (error pages, design in #158); OTA-226 Minors from OTA-223; OTA-205 (High): 205-b and 205-c; OTA-214 slice B on its branch; OTA-215 web slice waits on OTA-216.
 ## Next 3 tasks
-1. OTA-140 web reset page (gate a, web half).
+1. OTA-140 slice 1i (reset link open action, `ol_reset`).
 2. OTA-213 error pages build.
 3. OTA-226 Minors (or OTA-225 budget gate).
 Later: OTA-186 slice 2 `pnpm db:seed` (branch `chore/OTA-186-b-seed`: guarded seed module, `member@` and `member2@otakuleague.test`); OTA-186 follow-ups: pin Mailpit digest, Dependabot docker-compose ecosystem, move API `WEB_PUBLIC_URL` rule into shared-types before production email links; OTA-205 205-b / 205-c; OTA-197 leftovers (Vercel firewall rule, forged `X-Forwarded-For` spoof check on a preview); OTA-136 slices 2–4; OTA-147 `/contact` (needs an email provider); OTA-207 beta gate after deploy; OTA-216 (needs-human, live AniList run, re-record OTA-215 fixtures); OTA-213 mascot name for Farouk; OTA-198 `claimsSlugs` gate; OTA-137 slice 2; OTA-182 slice 2b; OTA-194 (shared `currentSeason`). Launch gate: DPAs, OTA-180/181/179, contact mailbox, OTA-107.
