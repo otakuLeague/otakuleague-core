@@ -2,7 +2,7 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import * as Sentry from '@sentry/nextjs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import ErrorPage from './error';
-import NotFound from './not-found';
+import NotFound, { metadata as notFoundMetadata } from './not-found';
 
 function internalError(): Error & { digest: string } {
   const error = new Error('connect ECONNREFUSED 10.0.0.5:5432');
@@ -70,6 +70,7 @@ describe('error pages', () => {
         .getAttribute('href'),
     ).toBe('/season');
     expect(screen.queryByRole('search')).toBeNull();
+    expect(notFoundMetadata.title).toBe('Page not found');
     expect(
       container.querySelector('.err-art')?.getAttribute('aria-hidden'),
     ).toBe('true');

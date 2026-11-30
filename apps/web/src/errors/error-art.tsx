@@ -7,7 +7,7 @@ const SPARK_PATH =
   'M0-11C1.6-3 3-1.6 11 0 3 1.6 1.6 3 0 11-1.6 3-3 1.6-11 0-3-1.6-1.6-3 0-11Z';
 
 /** Lost: holding a map with a dashed route and a cross, a "?" above the head. */
-const LOST_PROPS = (
+const LOST_HELD = (
   <>
     <path className="m-prop" d="M60 134l26-4 28 4 26-4v40l-26 4-28-4-26 4z" />
     <path className="m-propline" d="M86 130v40M114 134v40" />
@@ -26,13 +26,18 @@ const LOST_ABOVE = (
   </>
 );
 
+/** What each pose adds to the shared body: held in front of it, and drawn above it. */
+const POSES: Record<ErrorArtPose, { held: ReactNode; above: ReactNode }> = {
+  lost: { held: LOST_HELD, above: LOST_ABOVE },
+};
+
 /** The parts every pose shares: shadow, feet, body, antenna and spark, face, arms. */
 function MascotBody({
   gradientId,
-  props,
+  held,
 }: {
   gradientId: string;
-  props: ReactNode;
+  held: ReactNode;
 }) {
   return (
     <>
@@ -68,7 +73,7 @@ function MascotBody({
         <path className="m-line" d="M91 124q6-3 12 0" />
         <path className="m-limb" d="M53 116q-8 16 12 24" />
         <path className="m-limb m-limb--b" d="M147 116q8 16-12 24" />
-        {props}
+        {held}
       </g>
     </>
   );
@@ -81,6 +86,7 @@ function MascotBody({
 export function ErrorArt({ pose }: { pose: ErrorArtPose }) {
   // Unique per render: two mascots on one page must not share a gradient.
   const gradientId = `ol-mascot-${useId()}`;
+  const { held, above } = POSES[pose];
   return (
     <div className="err-art" aria-hidden="true">
       <svg viewBox="0 0 200 200" focusable="false" data-pose={pose}>
@@ -90,8 +96,8 @@ export function ErrorArt({ pose }: { pose: ErrorArtPose }) {
             <stop offset="1" className="m-gb" />
           </linearGradient>
         </defs>
-        <MascotBody gradientId={gradientId} props={LOST_PROPS} />
-        {LOST_ABOVE}
+        <MascotBody gradientId={gradientId} held={held} />
+        {above}
       </svg>
     </div>
   );
