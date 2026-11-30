@@ -103,7 +103,8 @@ export const EMAIL_VERIFICATION_LINK = {
  * The mailed password-reset link (ADR 0021 Decision 6): the email builds
  * `<WEB_PUBLIC_URL><path>#<tokenParam>=<token>` from it (`tokenIn: 'fragment'`). A browser never
  * sends a fragment, so the token, which alone sets a new password, stays out of every server log,
- * `Referer` and proxy; only the browser Sentry SDK sees it, and the shared scrubbers cut it. The
+ * `Referer` and proxy. Of our reporters, only the browser Sentry SDK sees it, and the shared
+ * scrubbers cut it; the browser history holds it too until the page strips it. The
  * page that serves `path` (a later web slice, which may rename it) must strip the fragment at once.
  */
 export const PASSWORD_RESET_LINK = {

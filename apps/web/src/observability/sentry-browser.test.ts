@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { PASSWORD_RESET_LINK } from '@otakuleague/shared-types';
@@ -40,13 +41,22 @@ interface SentEnvelope {
 // test stubs this one recorder and reads this one list, emptied after each test.
 const sent: SentEnvelope[] = [];
 
+/** The envelope as text; any other body kind throws, so a leak check never reads an empty string. */
+function envelopeText(body: RequestInit['body']): string {
+  if (typeof body === 'string') return body;
+  if (body instanceof ArrayBuffer || ArrayBuffer.isView(body)) {
+    return new TextDecoder().decode(body);
+  }
+  throw new Error(`unreadable envelope body (${typeof body})`);
+}
+
 function recordEnvelope(
   input: RequestInfo | URL,
   init?: RequestInit,
 ): Promise<Response> {
   sent.push({
     url: input instanceof Request ? input.url : input.toString(),
-    body: typeof init?.body === 'string' ? init.body : '',
+    body: envelopeText(init?.body),
   });
   return Promise.resolve(new Response(null, { status: 200 }));
 }
@@ -102,6 +112,7 @@ describe('browser Sentry options', () => {
   // ADR 0021 Decision 6: the SDK's urlQueryParams filter keeps a fragment, so only our scrubbers cut it.
   it('never sends the reset token from the page URL or a navigation breadcrumb', async () => {
     const token = 'fake-reset_token-Zx9Kq2Lm7Wv4Bn8Hr3Td6Yp1Fs';
+    expect(token).toMatch(/^[A-Za-z0-9_-]{43}$/);
     const { path, tokenParam } = PASSWORD_RESET_LINK;
     const sent = recordEnvelopes();
     const rawEvents: string[] = [];
@@ -153,14 +164,25 @@ describe('browser Sentry options', () => {
   });
 
   // ADR 0021 Decision 6: beforeSend never runs on a transaction, whose url.full keeps the fragment.
+  // An exact allowlist, so a sample rate or an `integrations` entry (tracing, Replay) is a review.
   it('keeps tracing and Replay off, so no transaction carries the reset token', () => {
-    for (const key of [
-      'tracesSampleRate',
-      'tracesSampler',
-      'replaysSessionSampleRate',
-      'replaysOnErrorSampleRate',
-    ]) {
-      expect(BROWSER_SENTRY_OPTIONS).not.toHaveProperty(key);
-    }
+    expect(Object.keys(BROWSER_SENTRY_OPTIONS).sort()).toEqual([
+      'beforeBreadcrumb',
+      'beforeSend',
+      'dataCollection',
+      'denyUrls',
+      'dsn',
+      'environment',
+      'ignoreErrors',
+      'release',
+      'tunnel',
+    ]);
+    // Read as text: the one browser init passes these options and nothing else.
+    const instrumentation = readFileSync(
+      path.resolve(__dirname, '../../instrumentation-client.ts'),
+      'utf8',
+    );
+    expect(instrumentation.match(/Sentry\.init\(/g)).toEqual(['Sentry.init(']);
+    expect(instrumentation).toContain('Sentry.init(BROWSER_SENTRY_OPTIONS);');
   });
 });

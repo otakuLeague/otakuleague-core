@@ -251,4 +251,7 @@ it('next.config.ts keeps Server Action arguments out of the dev log, serves the 
   expect(nextConfig).toContain(
     'Promise.resolve([...robotsHeaders(SEARCH_INDEXING), FRAME_DENY_RULE]),',
   );
+  // No tracing code in the browser bundle: a transaction's URL keeps the reset link's fragment,
+  // and beforeSend never scrubs one (ADR 0021 Decision 6).
+  expect(nextConfig).toContain('excludeTracing: true,');
 });
