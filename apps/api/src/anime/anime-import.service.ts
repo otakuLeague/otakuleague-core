@@ -233,14 +233,14 @@ export class AnimeImportService implements OnModuleDestroy {
    * read too, or a full batch of listed anime would loop forever), in batches so a mass expiry never holds
    * one long transaction. Returns the number of anime deleted.
    */
-  async purgeUnviewed(): Promise<number> {
+  async purgeUnviewed(batchSize = PURGE_BATCH): Promise<number> {
     const cutoff = new Date(this.clock.now().getTime() - PURGE_AFTER_MS);
     let total = 0;
     for (;;) {
       const batch = await this.prisma.anime.findMany({
         where: { lastViewedAt: { lt: cutoff }, watchlistEntries: { none: {} } },
         select: { id: true },
-        take: PURGE_BATCH,
+        take: batchSize,
       });
       if (batch.length === 0) return total;
       const { count } = await this.prisma.anime.deleteMany({
@@ -251,7 +251,7 @@ export class AnimeImportService implements OnModuleDestroy {
         },
       });
       total += count;
-      if (batch.length < PURGE_BATCH) return total;
+      if (batch.length < batchSize) return total;
     }
   }
 
@@ -600,23 +600,21 @@ export class AnimeImportService implements OnModuleDestroy {
     ids: readonly AnimeRef[],
   ): Promise<void> {
     const anilist = ids.find((id) => id.source === 'anilist');
-    await this.prisma.$transaction([
-      ...(animeId === null
-        ? []
-        : [
-            // ADR 0022: the entries go first (RESTRICT); their activity rows stay.
-            this.prisma.watchlistEntry.deleteMany({ where: { animeId } }),
-            this.prisma.anime.deleteMany({ where: { id: animeId } }),
-          ]),
-      ...(anilist === undefined
-        ? []
-        : [
-            this.prisma.animeIdentity.updateMany({
-              where: { anilistId: anilist.externalId, removedAt: null },
-              data: { removedAt: this.clock.now() },
-            }),
-          ]),
-    ]);
+    await this.prisma.$transaction(async (tx) => {
+      if (animeId !== null) {
+        // ADR 0022: the row lock stops a member listing it between the two deletes (RESTRICT
+        // would fail the anime delete); the entries go first, their activity rows stay.
+        await tx.$queryRaw`SELECT id FROM anime WHERE id = ${animeId}::uuid FOR UPDATE`;
+        await tx.watchlistEntry.deleteMany({ where: { animeId } });
+        await tx.anime.deleteMany({ where: { id: animeId } });
+      }
+      if (anilist !== undefined) {
+        await tx.animeIdentity.updateMany({
+          where: { anilistId: anilist.externalId, removedAt: null },
+          data: { removedAt: this.clock.now() },
+        });
+      }
+    });
   }
 
   /**

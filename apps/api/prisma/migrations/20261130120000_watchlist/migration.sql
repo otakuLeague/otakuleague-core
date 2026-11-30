@@ -1,3 +1,6 @@
+-- New tables only; the foreign keys lock anime and app_user briefly: fail fast instead of queueing.
+SET lock_timeout = '5s';
+
 -- CreateEnum
 CREATE TYPE "watchlist_status" AS ENUM ('WATCHING', 'COMPLETED', 'ON_HOLD', 'DROPPED', 'PLANNED');
 
@@ -45,6 +48,7 @@ ALTER TABLE "watchlist_entry" ADD CONSTRAINT "watchlist_entry_anime_id_fkey" FOR
 ALTER TABLE "watchlist_activity" ADD CONSTRAINT "watchlist_activity_user_id_fkey" FOREIGN KEY ("user_id") REFERENCES "app_user"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- Not modelled by Prisma (ADR 0022): the API validates these too; the database is the last line.
-ALTER TABLE "watchlist_entry" ADD CONSTRAINT "watchlist_entry_episodes_watched_check" CHECK ("episodes_watched" >= 0);
+ALTER TABLE "watchlist_entry" ADD CONSTRAINT "watchlist_entry_episodes_watched_check" CHECK ("episodes_watched" BETWEEN 0 AND 10000);
 ALTER TABLE "watchlist_entry" ADD CONSTRAINT "watchlist_entry_score_check" CHECK ("score" BETWEEN 1 AND 10);
 ALTER TABLE "watchlist_entry" ADD CONSTRAINT "watchlist_entry_dates_check" CHECK ("finished_on" >= "started_on");
+ALTER TABLE "watchlist_activity" ADD CONSTRAINT "watchlist_activity_status_change_check" CHECK ("from_status" IS DISTINCT FROM "to_status");

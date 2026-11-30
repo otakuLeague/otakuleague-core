@@ -1244,12 +1244,69 @@ describe('GET /anime/:idSource/:externalId', () => {
     });
 
     it('purges past a full batch of listed anime instead of looping on it', async () => {
+      aniListExtra.push(aotTwin(99001, { english: 'Other', romaji: 'Other' }));
+      await get('/anime/anilist/99001').expect(200);
+      await importer.settle();
       await list(await animeIdOf(16498));
       await list(await animeIdOf(52991));
       clock.advance(31 * DAY_MS);
 
-      expect(await importer.purgeUnviewed()).toBe(0);
+      expect(await importer.purgeUnviewed(2)).toBe(1);
       expect(await prisma.anime.count()).toBe(2);
+    });
+
+    it('refuses to delete a listed anime directly', async () => {
+      const animeId = await animeIdOf(16498);
+      await list(animeId);
+
+      await expect(
+        prisma.anime.delete({ where: { id: animeId } }),
+      ).rejects.toMatchObject({ code: 'P2003' });
+    });
+
+    it.each([
+      ['score 0', { score: 0 }],
+      ['score 11', { score: 11 }],
+      ['negative episodes', { episodesWatched: -1 }],
+      ['episodes above 10000', { episodesWatched: 10_001 }],
+      [
+        'finish before start',
+        {
+          startedOn: new Date('2026-02-01'),
+          finishedOn: new Date('2026-01-31'),
+        },
+      ],
+    ])('refuses an entry with %s', async (_name, fields) => {
+      await expect(
+        prisma.watchlistEntry.create({
+          data: {
+            userId: MEMBER_ID,
+            animeId: await animeIdOf(16498),
+            status: 'WATCHING',
+            episodesWatched: 0,
+            favourite: false,
+            createdAt: clock.now(),
+            updatedAt: clock.now(),
+            ...fields,
+          },
+        }),
+      ).rejects.toThrow();
+      expect(await prisma.watchlistEntry.count()).toBe(0);
+    });
+
+    it('refuses an activity row that changes nothing', async () => {
+      await expect(
+        prisma.watchlistActivity.create({
+          data: {
+            id: ACTIVITY_ID,
+            userId: MEMBER_ID,
+            animeId: await animeIdOf(16498),
+            fromStatus: 'DROPPED',
+            toStatus: 'DROPPED',
+            occurredAt: clock.now(),
+          },
+        }),
+      ).rejects.toThrow();
     });
 
     it('deletes the entries with an anime a source flags adult, and keeps the activity', async () => {
