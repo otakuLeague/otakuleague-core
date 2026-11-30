@@ -7,6 +7,8 @@ import {
   visitorKeyFromClientIp,
 } from '../common/api-caller';
 import {
+  ACCOUNT_LIMITS,
+  accountHits,
   type ClientIpKey,
   CONFIRM_PASSWORD_LIMIT,
   clientIpKey,
@@ -63,7 +65,7 @@ describe('SIGN_IN_LIMITS', () => {
 });
 
 describe('PER_IP_LIMITS', () => {
-  it('pins the ADR 0015 numbers: sign-up 5 per IP per hour, confirm 10 per IP per 15 min, resend 10 per IP per hour, availability 60 per IP per minute, reset request 10 per IP per hour, reset token 10 per IP per 15 min', () => {
+  it('pins the ADR 0015 numbers: sign-up 5 per IP per hour, confirm 10 per IP per 15 min, resend 10 per IP per hour, availability 60 per IP per minute, reset request 10 per IP per hour, reset token 10 per IP per 15 min, password change 30 per IP per 15 min', () => {
     expect(PER_IP_LIMITS).toEqual({
       'sign-up': { limit: 5, windowMs: 60 * 60_000 },
       'email-verification-confirm': { limit: 10, windowMs: 15 * 60_000 },
@@ -71,12 +73,14 @@ describe('PER_IP_LIMITS', () => {
       'username-availability': { limit: 60, windowMs: 60_000 },
       'password-reset-request': { limit: 10, windowMs: 60 * 60_000 },
       'password-reset-token': { limit: 10, windowMs: 15 * 60_000 },
+      'password-change': { limit: 30, windowMs: 15 * 60_000 },
     });
   });
 
   it('keeps every window within the cleanup horizon', () => {
     for (const rule of [
       ...Object.values(PER_IP_LIMITS),
+      ...Object.values(ACCOUNT_LIMITS),
       ...Object.values(PER_IPV6_SITE_LIMITS),
       CONFIRM_PASSWORD_LIMIT,
     ]) {
@@ -151,6 +155,52 @@ describe('confirmPasswordHits', () => {
     expect(key(HMAC_KEY, FRIEREN)).toBe(
       key(HMAC_KEY, normaliseIdentifier(' FRIEREN@example.com ')),
     );
+  });
+});
+
+describe('accountHits', () => {
+  const USER = '00000000-0000-4000-8000-0000000000a1';
+  const OTHER_USER = '00000000-0000-4000-8000-0000000000b2';
+
+  it('pins the ADR 0015 Addendum (OTA-180) number: 5 password changes per account per 15 min', () => {
+    expect(ACCOUNT_LIMITS).toEqual({
+      'password-change': { limit: 5, windowMs: 15 * 60_000 },
+    });
+  });
+
+  it("counts the IP first (perIpHits' own key, no /48 even for IPv6), then the account", () => {
+    const ip = ipKey('2001:db8:aa:1::9');
+
+    expect(accountHits(HMAC_KEY, 'password-change', ip, USER)).toEqual([
+      ...perIpHits(HMAC_KEY, 'password-change', ip),
+      {
+        key: rateLimitKey(HMAC_KEY, 'password-change', 'account', [USER]),
+        rule: ACCOUNT_LIMITS['password-change'],
+      },
+    ]);
+  });
+
+  it('keys the account by user and HMAC key, never by IP', () => {
+    const account = (hmacKey: typeof HMAC_KEY, ip: ClientIpKey, user: string) =>
+      hex(accountHits(hmacKey, 'password-change', ip, user)[1].key);
+
+    expect(account(HMAC_KEY, IP, USER)).toBe(account(HMAC_KEY, OTHER_IP, USER));
+    expect(account(HMAC_KEY, IP, USER)).not.toBe(
+      account(HMAC_KEY, IP, OTHER_USER),
+    );
+    expect(account(HMAC_KEY, IP, USER)).not.toBe(
+      account(OTHER_HMAC_KEY, IP, USER),
+    );
+  });
+
+  it("never shares a counter with sign-in's keys", () => {
+    const signIn = signInHits(HMAC_KEY, IP, normaliseIdentifier(USER)).map(
+      ({ key }) => hex(key),
+    );
+
+    for (const { key } of accountHits(HMAC_KEY, 'password-change', IP, USER)) {
+      expect(signIn).not.toContain(hex(key));
+    }
   });
 });
 

@@ -5,6 +5,7 @@ import {
   isAnimeFranchise,
   isAnimeListPage,
   isApiError,
+  isChangePasswordResponse,
   isEmailVerificationConfirmResponse,
   isEmailVerificationResendResponse,
   isHealthResponse,
@@ -33,11 +34,12 @@ void describe('isApiError', () => {
     );
   });
 
-  void it('accepts every auth error code a sign-in, a sign-up or a confirm can answer (ADR 0015, 0020)', () => {
+  void it('accepts every auth error code a sign-in, a sign-up, a confirm or a password change can answer (ADR 0015, 0020)', () => {
     for (const code of [
       'UNAUTHORIZED',
       'AUTH_BUSY',
       'INVALID_CREDENTIALS',
+      'WRONG_PASSWORD',
       'USERNAME_TAKEN',
       'SIGN_UP_CLOSED',
       'AUTH_TOKEN_INVALID',
@@ -229,6 +231,25 @@ void describe('isSignInResponse', () => {
         false,
         JSON.stringify(candidate),
       );
+    }
+  });
+});
+
+void describe('isChangePasswordResponse', () => {
+  const SESSION = {
+    sessionToken: `${'aZ09_-'.repeat(7)}x`,
+    expiresAt: new Date(Date.UTC(2026, 11, 30, 12)).toISOString(),
+  };
+
+  void it("accepts sign-in's shape and refuses what sign-in refuses", () => {
+    assert.equal(isChangePasswordResponse(SESSION), true);
+    for (const candidate of [
+      ...NOT_OBJECTS,
+      { ...SESSION, sessionToken: 'A'.repeat(42) },
+      { ...SESSION, expiresAt: '2026-12-30' },
+      { sessionToken: SESSION.sessionToken },
+    ]) {
+      assert.equal(isChangePasswordResponse(candidate), false);
     }
   });
 });

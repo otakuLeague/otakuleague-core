@@ -391,9 +391,11 @@ describe('POST /auth/sign-out-everywhere', () => {
   it('answers 503, never 204, when the statement fails, and the member stays signed in', async () => {
     await seedBoth();
     const before = await bothAccounts();
-    vi.spyOn(prisma, '$executeRaw').mockRejectedValueOnce(
-      databaseUnreachable(),
-    );
+    // The session lookup is the first $queryRaw; the sign-out statement the second.
+    const original = prisma.$queryRaw.bind(prisma);
+    vi.spyOn(prisma, '$queryRaw')
+      .mockImplementationOnce(original)
+      .mockRejectedValueOnce(databaseUnreachable());
 
     const response = await withToken(TOKEN).expect(503);
 

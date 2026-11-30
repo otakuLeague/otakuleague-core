@@ -8,6 +8,7 @@ import {
 } from './anime';
 import {
   USERNAME_PATTERN,
+  type ChangePasswordResponse,
   type EmailVerificationConfirmResponse,
   type EmailVerificationResendResponse,
   type MeResponse,
@@ -29,6 +30,7 @@ export const API_ERROR_CODES = [
   'UNAUTHORIZED',
   'AUTH_BUSY',
   'INVALID_CREDENTIALS',
+  'WRONG_PASSWORD',
   'USERNAME_TAKEN',
   'SIGN_UP_CLOSED',
   'AUTH_TOKEN_INVALID',
@@ -140,6 +142,13 @@ export function isSignInResponse(value: unknown): value is SignInResponse {
     typeof value.expiresAt === 'string' &&
     isIsoInstant(value.expiresAt)
   );
+}
+
+/** True when `value` is a POST /me/password 200 body: the sign-in shape, checked the same way. */
+export function isChangePasswordResponse(
+  value: unknown,
+): value is ChangePasswordResponse {
+  return isSignInResponse(value);
 }
 
 /**
@@ -314,6 +323,8 @@ export {
   USERNAME_PATTERN,
 } from './auth';
 export type {
+  ChangePasswordRequest,
+  ChangePasswordResponse,
   EmailVerificationConfirmRequest,
   EmailVerificationConfirmResponse,
   EmailVerificationResendRequest,
