@@ -209,6 +209,7 @@ describe('browser Sentry options', () => {
   });
 
   // ADR 0021 Addendum 1i (I6, Q5): these three evaluate before the gate; a fourth is a review.
+  // sentry-import.test.ts loads this same list under its URL trap: change both together.
   it('imports exactly the gate, the SDK and ./sentry in instrumentation-client.ts', () => {
     const instrumentation = instrumentationSource();
     const specifiers = [
