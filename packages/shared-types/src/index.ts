@@ -302,6 +302,7 @@ export {
   scrubErrorEvent,
 } from './redaction';
 export * from './anime';
+export * from './xp';
 export {
   EMAIL_VERIFICATION_LINK,
   IDENTIFIER_MAX,
