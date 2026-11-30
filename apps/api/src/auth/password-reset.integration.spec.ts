@@ -920,9 +920,10 @@ describe('POST /auth/password-reset (ADR 0021)', () => {
 
       const busy = responses.filter((response) => response.status === 429);
       expect(busy).toHaveLength(1);
-      expect((busy[0].body as ApiError).error.code).toBe('AUTH_BUSY');
-      expect(busy[0].headers['retry-after']).toBe('1');
-      expect(busy[0].headers['cache-control']).toBe('no-store');
+      const [refused] = busy;
+      expect((refused?.body as ApiError).error.code).toBe('AUTH_BUSY');
+      expect(refused?.headers['retry-after']).toBe('1');
+      expect(refused?.headers['cache-control']).toBe('no-store');
       const others = responses
         .filter((response) => response.status !== 429)
         .map((response) => response.status)
