@@ -146,7 +146,7 @@ describe('privacy facts', () => {
       '__Host-ol_flash',
       '__Host-ol_signup',
       '__Host-ol_verify',
-      'ol_reset',
+      '__Host-ol_reset',
       'ol-theme',
     ]) {
       expect(privacy.textContent).toContain(cookie);

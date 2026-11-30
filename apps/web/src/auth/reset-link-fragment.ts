@@ -75,7 +75,7 @@ export function captureResetLinkFragment(win: ResetLinkWindow): void {
 /**
  * The captured fragment, once, and only while the page is still on the reset path; `absent` after
  * that. Its one caller (1i) takes it once on first mount in an effect guarded against StrictMode's
- * second run (never in render or a `useState` initialiser) and spends it at once into `ol_reset`.
+ * second run (never in render or a `useState` initialiser) and hands it at once to the reset cookie.
  */
 export function takeResetLinkFragment(): ResetLinkFragment {
   const taken = held;

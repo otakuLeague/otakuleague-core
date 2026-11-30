@@ -18,6 +18,9 @@ const FLASH_COOKIE_MAX_AGE_SECONDS = 10 * 60;
 /** 10 minutes: the password page of an emailed link reads its token right after the redirect. */
 const VERIFY_COOKIE_MAX_AGE_SECONDS = 10 * 60;
 
+/** 10 minutes, shorter than the token's 1 h: the member opens the mailed link again after that. */
+const RESET_COOKIE_MAX_AGE_SECONDS = 10 * 60;
+
 const SESSION_COOKIE_NAME = 'ol_session';
 
 /**
@@ -115,6 +118,18 @@ export function clearedVerifyCookie(
   webPublicUrl: WebPublicUrl,
 ): AuthCookie<'ol_verify'> {
   return authCookie('ol_verify', 0, webPublicUrl);
+}
+
+/**
+ * `ol_reset`: the mailed password-reset token itself, never an exchanged one (ADR 0021 Addendum 1i,
+ * I1), so opening the same link again while it lives leaves the same cookie. Written only by the
+ * reset link's open action, on a value of the token shape. Takeover-equivalent: whoever reads it can
+ * set the account's password for the token's remaining life (up to 1 h).
+ */
+export function resetCookie(
+  webPublicUrl: WebPublicUrl,
+): AuthCookie<'ol_reset'> {
+  return authCookie('ol_reset', RESET_COOKIE_MAX_AGE_SECONDS, webPublicUrl);
 }
 
 /**

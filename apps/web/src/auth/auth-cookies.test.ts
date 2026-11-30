@@ -5,6 +5,7 @@ import {
   clearedSignUpCookie,
   clearedVerifyCookie,
   flashCookie,
+  resetCookie,
   SIGN_UP_COOKIE_MAX_AGE_SECONDS,
   sessionCookie,
   signUpCookie,
@@ -61,6 +62,13 @@ describe.each([
   it('sets the link token for the password page for 10 minutes', () => {
     expect(verifyCookie(webPublicUrl)).toStrictEqual({
       name: `${prefix}ol_verify`,
+      options: { ...options, maxAge: 600 },
+    });
+  });
+
+  it('sets the mailed reset token for 10 minutes', () => {
+    expect(resetCookie(webPublicUrl)).toStrictEqual({
+      name: `${prefix}ol_reset`,
       options: { ...options, maxAge: 600 },
     });
   });

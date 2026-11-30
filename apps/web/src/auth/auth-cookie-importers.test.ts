@@ -25,7 +25,10 @@ function filesUnder(dir: string): string[] {
 
 const SOURCES = filesUnder('')
   .filter((file) => SOURCE_FILE.test(file) && !TEST_FILE.test(file))
-  .map((file) => ({ file, text: readFileSync(path.join(WEB_DIR, file), 'utf8') }));
+  .map((file) => ({
+    file,
+    text: readFileSync(path.join(WEB_DIR, file), 'utf8'),
+  }));
 
 const DEFINITION = 'src/auth/auth-cookies.ts';
 const SIGN_UP_ACTION = 'src/auth/sign-up-action.ts';
@@ -34,6 +37,9 @@ const FLASH_EMAIL = 'src/auth/flash-email.ts';
 const CHECK_EMAIL_LEDE = 'app/auth/check-email/check-email-lede.tsx';
 const RESEND_ACTION = 'src/auth/resend-verification-action.ts';
 const CONFIRM_EMAIL_ACTION = 'src/auth/confirm-email-action.ts';
+const OPEN_RESET_LINK_ACTION = 'src/auth/open-password-reset-link-action.ts';
+const RESET_LINK_FRAGMENT = 'src/auth/reset-link-fragment.ts';
+const USE_RESET_LINK = 'src/auth/use-reset-link.ts';
 
 const PINNED: Readonly<Record<string, readonly string[]>> = {
   signUpCookie: [DEFINITION, SIGN_UP_ACTION, VERIFY_EMAIL_LINK],
@@ -41,11 +47,16 @@ const PINNED: Readonly<Record<string, readonly string[]>> = {
   verifyCookie: [DEFINITION, CONFIRM_EMAIL_ACTION, VERIFY_EMAIL_LINK],
   clearedVerifyCookie: [DEFINITION, CONFIRM_EMAIL_ACTION],
   flashCookie: [DEFINITION, FLASH_EMAIL, SIGN_UP_ACTION],
+  resetCookie: [DEFINITION, OPEN_RESET_LINK_ACTION],
 };
 
-// The flash's reader is not an auth cookie helper (N42): it stays out of the 5-file count above.
+// The flash's reader is not an auth cookie helper (N42): it stays out of the 6-file count above.
+// The reset link's token has one road into the cookie (ADR 0021 Addendum 1i, Q4): the gate's
+// fragment, taken by one hook only, which alone calls the open action.
 const PINNED_READERS: Readonly<Record<string, readonly string[]>> = {
   readFlashEmail: [FLASH_EMAIL, CHECK_EMAIL_LEDE, RESEND_ACTION],
+  takeResetLinkFragment: [RESET_LINK_FRAGMENT, USE_RESET_LINK],
+  openPasswordResetLinkAction: [OPEN_RESET_LINK_ACTION, USE_RESET_LINK],
 };
 
 const filesNaming = (helper: string) =>
@@ -58,9 +69,16 @@ const filesNaming = (helper: string) =>
 const PRIVACY = 'src/legal/privacy.tsx';
 const EMAIL_LINK = 'src/auth/email-link.ts';
 const PINNED_NAMES: Readonly<Record<string, readonly string[]>> = {
-  ol_signup: [DEFINITION, EMAIL_LINK, PRIVACY, SIGN_UP_ACTION, VERIFY_EMAIL_LINK],
+  ol_signup: [
+    DEFINITION,
+    EMAIL_LINK,
+    PRIVACY,
+    SIGN_UP_ACTION,
+    VERIFY_EMAIL_LINK,
+  ],
   ol_verify: [DEFINITION, PRIVACY, VERIFY_EMAIL_LINK],
   ol_flash: [DEFINITION, FLASH_EMAIL, PRIVACY, SIGN_UP_ACTION],
+  ol_reset: [DEFINITION, PRIVACY],
 };
 
 const filesHolding = (literal: string) =>
@@ -97,8 +115,8 @@ describe('auth cookie import gate', () => {
     },
   );
 
-  it('pins 5 files in all, the definition included', () => {
-    expect(new Set(Object.values(PINNED).flat()).size).toBe(5);
+  it('pins 6 files in all, the definition included', () => {
+    expect(new Set(Object.values(PINNED).flat()).size).toBe(6);
   });
 
   it.each(Object.entries(PINNED_NAMES))(
