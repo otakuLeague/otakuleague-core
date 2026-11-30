@@ -529,6 +529,9 @@ describe('GET /anime/lists/:kind', () => {
   });
 
   it('serves a stale page at once and refreshes it in the background', async () => {
+    // Two entries, not a full page (OTA-221): a cold fetch claims a slug per listed anime, one
+    // transaction each, and 50 of them pushed this test past 5 s on a slow CI database.
+    answer = () => ({ media: [media(1), media(2)], hasNextPage: false });
     await list('/anime/lists/trending');
     clock.advance(HOUR_MS);
     answer = () => ({ media: [media(7)], hasNextPage: false });
@@ -537,8 +540,8 @@ describe('GET /anime/lists/:kind', () => {
     await lists.settle();
     const refreshed = await list('/anime/lists/trending');
 
-    expect(stale.freshness).toBe('stale');
-    expect(stale.entries).toHaveLength(24);
+    expect(stale).toMatchObject({ freshness: 'stale', nextCursor: null });
+    expect(ids(stale)).toEqual([1, 2]);
     expect(refreshed).toMatchObject({ freshness: 'fresh', nextCursor: null });
     expect(ids(refreshed)).toEqual([7]);
     expect(requests).toHaveLength(2);
