@@ -21,7 +21,7 @@ Non-functional, with numbers (assumption, as ADR 0022: 10,000 members, 3M entrie
 1. Abuse bound: at most 200 XP per member per UTC day, whatever the number or size of the writes. A write of 10,000 episodes costs O(1) (arithmetic on counts, no loop per episode).
 2. Loops: a replayed `PUT`, N status or episode flips back and forth, and a delete then re-add all award exactly 0 after the first award.
 3. Consistency: N parallel writes by one member never pass the cap, and lifetime XP equals the sum of that member's season totals (0 drift).
-4. Latency: at most 1 more read on every `PUT` and 3 more writes on a `PUT` that awards, all by primary key. ADR 0022's p95 under 50 ms holds. No cache, queue or new dependency.
+4. Latency: at most 2 more reads (credit, locked account row) on every `PUT`, the account row insert-if-missing, and 3 more writes on a `PUT` that awards, all by primary key. ADR 0022's p95 under 50 ms holds. No cache, queue or new dependency.
 5. Exactness: `levelOf` is exact at every threshold up to 2,147,483,647 XP (the column's maximum, level 6,554).
 6. Migration (slice 2): additive only (3 tables, 0 changes to existing columns, 0 backfill). Slice 1 has 0 migrations, 0 routes, 0 UI.
 
@@ -42,8 +42,8 @@ Consistency or availability: **consistency** for awards. The award is written in
 
 | Source            | Points | Counted                                                                  |
 | ----------------- | ------ | ------------------------------------------------------------------------ |
-| `episode_watched` | 5      | each episode above the highest count already credited for that anime     |
-| `anime_completed` | 50     | once per member and anime, ever, when the stored status is `COMPLETED`   |
+| `episodeWatched` | 5      | each episode above the highest count already credited for that anime     |
+| `animeCompleted` | 50     | once per member and anime, ever, when the stored status is `COMPLETED`   |
 
 A 12-episode show is 110 XP (level 2 on the first finished show). Nothing else earns XP in v1: adding, `watching`, `dropped`, rating (the old `list.*` keys), rewatches and imports give 0. They cost one request each and say nothing about watching.
 
@@ -58,15 +58,15 @@ A 12-episode show is 110 XP (level 2 on the first finished show). Nothing else e
 - **500 episodes at once** is one award of `min(500 x 5 + bonus, what is left today)`, so at most 200, and the credit moves to 500.
 - **Outcome** is a union: `awarded` (points, new credit, new daily counter), or `not_awarded` with `nothing_new` (write nothing) or `daily_cap_reached` (write the credit only). The web never shows "0 XP".
 
-**Level curve** (`packages/shared-types/src/xp.ts`, used by both apps: the API for award answers and the board, the web for the bar). Level `L` starts at `100 x (L - 1) x L / 2` XP: L2 100, L3 300, L4 600, L5 1,000, L10 4,500, L50 122,500. Level `L` spans `100 x L` XP. XP at or below 0, or not a finite number, is level 1; fractions are floored. `levelProgressOf(totalXp)` gives level, XP into the level, the level's span and a ratio in `[0, 1)`. No maximum level. At the cap a member reaches level 38 in a year; at about 30 XP a day, level 15.
+**Level curve** (`packages/shared-types/src/xp.ts`, used by both apps: the API for award answers and the board, the web for the bar). Level `L` starts at `100 x (L - 1) x L / 2` XP: L2 100, L3 300, L4 600, L5 1,000, L10 4,500, L50 122,500. Level `L` spans `100 x L` XP. XP at or below 0 or NaN is level 1, fractions are floored, and XP above `XP_MAX` (2,147,483,647, the `integer` column maximum) or Infinity counts as `XP_MAX` (level 6,554), so no input can loop. `levelProgressOf(totalXp)` gives level, XP into the level, the level's span and a ratio in `[0, 1)`. No maximum level. At the cap a member reaches level 38 in a year; at about 30 XP a day, level 15.
 
 **Season.** `xpSeasonOf(occurredAt)` reuses `currentSeason` (UTC quarters, `apps/api/src/anime/anime-list.query.ts`, or the shared helper once OTA-194 lands) with one fold: any instant before 2027-01-01T00:00Z is Winter 2027, because the first season runs from launch to 2027-03-31 and there is no Fall 2026 board. Built in slice 2, where it is first used.
 
 **Storage (slice 2), incremental, never recomputed:**
 
 - `xp_anime_credit`: `user_id` (FK, cascade), `anime_id` uuid with no foreign key, `episodes_credited` (CHECK `>= 0`), `completion_credited`; primary key `(user_id, anime_id)`. At most one row per entry ever written: 3M rows.
-- `xp_account`: `user_id` primary key (FK, cascade), `lifetime_xp`, `cap_day` (date), `cap_day_xp`. One row per member; a counter of another day reads as 0.
-- `xp_season_total`: `user_id`, `year`, `season` (`AnimeSeason`), `xp`; primary key `(user_id, year, season)`. The board's sort index is OTA-145's choice.
+- `xp_account`: `user_id` primary key (FK, cascade), `lifetime_xp` (CHECK `>= 0`), `cap_day` (date, always read back as `YYYY-MM-DD` text, for example `to_char(cap_day, 'YYYY-MM-DD')`, so a host time zone cannot shift it), `cap_day_xp` (CHECK `BETWEEN 0 AND 200`). One row per member; a counter of another day reads as 0. Clock skew: a stored day later than `now` also reads as another day and resets the counter, bounded by the skew (one extra cap's worth per flip).
+- `xp_season_total`: `user_id`, `year`, `season` (`AnimeSeason`), `xp` (CHECK `>= 0`); primary key `(user_id, year, season)`. The board's sort index is OTA-145's choice.
 
 **API.** Slice 1: none. Slice 2: the `PUT /me/watchlist/:animeId` answer gains `xpAward: { points, total, level, levelledUp, previousLevel } | null` (additive, OTA-183; shape from docs/design/profile). `DELETE` is unchanged. Slice 3: `GET /me` gains an additive lifetime XP field so the header makes no second call; an API without it renders no bar. No list endpoint here.
 
@@ -87,7 +87,7 @@ flowchart LR
 
 - **Abuse bound (1).** One cap, no cooldown and no per-write cap: the write limiter (ADR 0022, 1b) bounds requests, the credit row bounds repeats, the day counter bounds the rest. Midnight is a fixed boundary, so a member can earn 400 XP across 23:59 and 00:01 UTC; accepted.
 - **Loops (2).** The rules read only the stored entry and the credit, never `fromStatus`, so no sequence of flips can produce a second award. The table-driven tests replay each loop 10 times and expect the total of one pass.
-- **Consistency (3).** Every XP row of a member is read and written under the user row lock that ADR 0022's gate puts first in the `PUT` transaction (lock order: user, entry, XP rows). If 1b maps 40P01 to 503 instead of locking the user, slice 2 locks `xp_account` with `FOR UPDATE` before reading it. Two parallel writes on different anime then see each other's day counter. An integration test sends N parallel `PUT`s and checks the cap and `lifetime_xp = SUM(xp_season_total.xp)`.
+- **Consistency (3).** Every XP row of a member is read and written under the user row lock that ADR 0022's gate puts first in the `PUT` transaction (lock order: user, entry, XP rows). If 1b maps 40P01 to 503 instead of locking the user, slice 2 first runs `INSERT INTO xp_account ... ON CONFLICT DO NOTHING` (the first award has no row to lock), then `SELECT ... FOR UPDATE` on it, before reading the counter. Two parallel writes on different anime then see each other's day counter. An integration test sends N parallel `PUT`s and checks the cap and `lifetime_xp = SUM(xp_season_total.xp)`.
 - **Latency (4).** One read joining credit and account by primary key on every `PUT`; up to three upserts by primary key on an award. Nothing on `DELETE`.
 - **Exactness (5).** `levelOf` estimates with the closed form `floor((sqrt(1 + 8 x xp / 100) - 1) / 2)`, then corrects against the integer thresholds of `levelStartXp`, which are the definition. A test walks every level from 2 to 6,554: `levelOf(start) = L` and `levelOf(start - 1) = L - 1`.
 

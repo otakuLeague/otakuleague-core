@@ -4,6 +4,7 @@ import {
   levelOf,
   levelProgressOf,
   levelStartXp,
+  XP_MAX,
 } from '@otakuleague/shared-types';
 
 const LEVEL_CASES: readonly (readonly [number, number])[] = [
@@ -23,7 +24,10 @@ const LEVEL_CASES: readonly (readonly [number, number])[] = [
   [122500, 50],
   [2147483647, 6554],
   [Number.NaN, 1],
-  [Number.POSITIVE_INFINITY, 1],
+  [Number.POSITIVE_INFINITY, 6554],
+  [1e40, 6554],
+  [Number.MAX_VALUE, 6554],
+  [XP_MAX + 1, 6554],
 ];
 
 void describe('levelOf', () => {
@@ -56,6 +60,10 @@ void describe('levelStartXp', () => {
       assert.equal(levelStartXp(level), xp);
     });
   }
+
+  void it('floors a fractional level', () => {
+    assert.equal(levelStartXp(2.5), levelStartXp(2));
+  });
 
   void it('is 0 for a non-finite level', () => {
     assert.equal(levelStartXp(Number.NaN), 0);

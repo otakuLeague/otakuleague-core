@@ -50,10 +50,12 @@ export function utcDayOf(instant: Date): string {
   return instant.toISOString().slice(0, 10);
 }
 
-function wholeEpisodes(episodesWatched: number): number {
-  return Number.isFinite(episodesWatched)
-    ? Math.max(0, Math.floor(episodesWatched))
-    : 0;
+/** Largest count kept, so a credit always fits an `integer` column. */
+const WHOLE_COUNT_MAX = 2_147_483_647;
+
+function wholeCount(count: number): number {
+  if (Number.isNaN(count)) return 0;
+  return Math.min(WHOLE_COUNT_MAX, Math.max(0, Math.floor(count)));
 }
 
 /**
@@ -63,10 +65,11 @@ function wholeEpisodes(episodesWatched: number): number {
  */
 export function xpAwardFor(input: XpAwardInput): XpAwardDecision {
   const { progress, credit, dailyXp, occurredAt } = input;
-  const watched = wholeEpisodes(progress.episodesWatched);
+  const watched = wholeCount(progress.episodesWatched);
+  const credited = wholeCount(credit.episodesCredited);
   const completed = progress.status === 'COMPLETED';
 
-  const newEpisodes = Math.max(0, watched - credit.episodesCredited);
+  const newEpisodes = Math.max(0, watched - credited);
   const newCompletion = completed && !credit.completionCredited;
   const earned =
     newEpisodes * XP_POINTS.episodeWatched +
@@ -75,10 +78,10 @@ export function xpAwardFor(input: XpAwardInput): XpAwardDecision {
     return { kind: 'not_awarded', reason: 'nothing_new', credit };
 
   const day = utcDayOf(occurredAt);
-  const awardedToday = dailyXp?.day === day ? dailyXp.points : 0;
+  const awardedToday = dailyXp?.day === day ? wholeCount(dailyXp.points) : 0;
   const points = Math.min(earned, Math.max(0, XP_DAILY_CAP - awardedToday));
   const advancedCredit: AnimeXpCredit = {
-    episodesCredited: Math.max(credit.episodesCredited, watched),
+    episodesCredited: Math.max(credited, watched),
     completionCredited: credit.completionCredited || completed,
   };
   if (points === 0) {

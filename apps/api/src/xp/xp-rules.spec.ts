@@ -101,10 +101,38 @@ describe('xpAwardFor: nothing new', () => {
     });
   });
 
-  it('pays only once when progress dips below the credit then recovers', () => {
+  it('pays nothing for a count below the credit, and only the new episode above it', () => {
     const credit = { episodesCredited: 5, completionCredited: false };
     expect(award('WATCHING', 3, credit).kind).toBe('not_awarded');
     expect(pointsOf(award('WATCHING', 6, credit))).toBe(5);
+  });
+
+  it('pays the completion bonus alone when the episodes were already credited', () => {
+    const credit = { episodesCredited: 12, completionCredited: false };
+    expect(award('COMPLETED', 5, credit)).toMatchObject({
+      points: 50,
+      credit: { episodesCredited: 12, completionCredited: true },
+    });
+  });
+
+  it('treats a NaN credit and a negative daily total as zero', () => {
+    const decision = award(
+      'WATCHING',
+      100,
+      { episodesCredited: Number.NaN, completionCredited: false },
+      { day: TODAY, points: -50 },
+    );
+    expect(decision).toMatchObject({ kind: 'awarded', points: XP_DAILY_CAP });
+    if (decision.kind !== 'awarded') return;
+    expect(Number.isInteger(decision.points)).toBe(true);
+    expect(decision.dailyXp.points).toBeLessThanOrEqual(XP_DAILY_CAP);
+  });
+
+  it('caps a credit at the integer column maximum', () => {
+    const decision = award('WATCHING', Number.MAX_VALUE);
+    expect(decision).toMatchObject({
+      credit: { episodesCredited: 2_147_483_647 },
+    });
   });
 });
 
@@ -203,8 +231,14 @@ describe('UTC day boundary', () => {
 });
 
 describe('xpAwardFor: sequences', () => {
+  interface SequenceState {
+    readonly credit: AnimeXpCredit;
+    readonly dailyXp: DailyXp | null;
+    readonly total: number;
+  }
+
   function step(
-    state: { credit: AnimeXpCredit; dailyXp: DailyXp | null; total: number },
+    state: SequenceState,
     status: WatchlistStatus,
     episodes: number,
   ) {
@@ -222,11 +256,41 @@ describe('xpAwardFor: sequences', () => {
         }
       : { ...state, credit: decision.credit };
   }
-  const start = {
+  const start: SequenceState = {
     credit: NO_ANIME_XP_CREDIT,
-    dailyXp: null as DailyXp | null,
+    dailyXp: null,
     total: 0,
   };
+
+  it('a replayed identical PUT x10 totals only the first award', () => {
+    let state = start;
+    for (let i = 0; i < 10; i++) state = step(state, 'COMPLETED', 12);
+    expect(state.total).toBe(110);
+  });
+
+  it('completed, dropped with fewer episodes, completed x10 totals 110', () => {
+    let state = start;
+    for (let i = 0; i < 10; i++) {
+      state = step(state, 'COMPLETED', 12);
+      state = step(state, 'DROPPED', 4);
+    }
+    expect(state.total).toBe(110);
+  });
+
+  it('keeps the advanced credit after the cap is reached', () => {
+    let state = step(start, 'WATCHING', 100);
+    expect(state.total).toBe(200);
+    state = step(state, 'WATCHING', 110);
+    expect(state.total).toBe(200);
+    expect(state.credit.episodesCredited).toBe(110);
+    const again = xpAwardFor({
+      progress: { status: 'WATCHING', episodesWatched: 110 },
+      credit: state.credit,
+      dailyXp: state.dailyXp,
+      occurredAt: new Date('2026-06-16T00:00:00.000Z'),
+    });
+    expect(again).toMatchObject({ kind: 'not_awarded', reason: 'nothing_new' });
+  });
 
   it('complete, un-complete, complete x10 totals 110', () => {
     let state = start;

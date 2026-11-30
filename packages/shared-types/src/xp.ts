@@ -1,6 +1,9 @@
 /** XP level curve (ADR 0023): reaching level L costs 100 * (L - 1) * L / 2 total XP. */
 export const XP_LEVEL_STEP = 100;
 
+/** Highest XP counted (the `integer` column maximum); larger or infinite XP counts as this. */
+export const XP_MAX = 2_147_483_647;
+
 export interface LevelProgress {
   readonly level: number;
   readonly totalXp: number;
@@ -12,14 +15,16 @@ export interface LevelProgress {
   readonly ratio: number;
 }
 
-/** Total XP at which `level` begins; level 1 or below (or non-finite) starts at 0. */
+/** Total XP at which `level` begins (levels are whole numbers, a fraction is floored); level 1 or below (or non-finite) starts at 0. */
 export function levelStartXp(level: number): number {
-  if (!Number.isFinite(level) || level <= 1) return 0;
-  return (XP_LEVEL_STEP * (level - 1) * level) / 2;
+  const whole = Math.floor(level);
+  if (!Number.isFinite(whole) || whole <= 1) return 0;
+  return (XP_LEVEL_STEP * (whole - 1) * whole) / 2;
 }
 
 function sanitiseXp(totalXp: number): number {
-  return Number.isFinite(totalXp) ? Math.max(0, Math.floor(totalXp)) : 0;
+  if (Number.isNaN(totalXp)) return 0;
+  return Math.min(XP_MAX, Math.max(0, Math.floor(totalXp)));
 }
 
 /** Level (from 1) for a total XP; invalid input counts as 0 XP. */
