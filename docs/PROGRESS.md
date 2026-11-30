@@ -1,13 +1,14 @@
 # Progress (handoff)
 Rewritten at the end of every session by `/ship` or `/wrap`. Max ~40 lines. Read this first; don't re-explore the repo.
-Updated: 2026-11-30 (OTA-140 slice 1i)
+Updated: 2026-11-30 (OTA-140 slice 1j-0)
 ## Current milestone
 W5 My List, after W4 Accounts (OTA-139, Done in Linear 2026-11-29). OTA-186 (local mail, Mailpit) Done in Linear: slice 1 merged as #163.
-Done: catalog list API (OTA-135, 177, 190), OTA-137 slice 1, OTA-136 Home slice 1, OTA-184 slice 1 (ADR 0017), OTA-189 A–C, OTA-139 slices 1a–1f-vii-b, OTA-186 slice 1 (#163), OTA-207 throttle for Server Action POSTs (#135, #145, #146), OTA-212 design (#158), OTA-223 verify throttle (#157), OTA-224 (#159), OTA-220 (#160), OTA-209 (#161), OTA-140 slices 1a–1h (#164–#171), OTA-197, 199–204, earlier W3/W7 slices.
+Done: catalog list API (OTA-135, 177, 190), OTA-137 slice 1, OTA-136 Home slice 1, OTA-184 slice 1 (ADR 0017), OTA-189 A–C, OTA-139 slices 1a–1f-vii-b, OTA-186 slice 1 (#163), OTA-207 throttle for Server Action POSTs (#135, #145, #146), OTA-212 design (#158), OTA-223 verify throttle (#157), OTA-224 (#159), OTA-220 (#160), OTA-209 (#161), OTA-140 slices 1a–1i (#164–#172), OTA-197, 199–204, earlier W3/W7 slices.
 ## Last session
-OTA-140 slice 1i (`feat/OTA-140-i-reset-link-open`, PR pending): `resetCookie` (`__Host-ol_reset`, 10 min), `openPasswordResetLinkAction` and `useResetLink` (one StrictMode-safe take of the fragment); no token exchange on open (ADR 0021 Addendum 1i, I1); nothing mounts it until 1j. Details in `docs/progress/OTA-140.md`.
+OTA-140 slice 1j-0 (`test/OTA-140-j0-sentry-import-trap`, PR pending): Sentry import trap `apps/web/src/observability/sentry-import.test.ts` (ADR 0021 Addendum 1i I6/Q5) traps `location`/`document` with nested proxies and pins the exact access set measured from Next 16.4.6 via SDK 11.12.0.
+It also checks the token is absent from the envelope and self-pins the test's imports. Details in `docs/progress/OTA-140.md`.
 ## In progress
-- OTA-140 1i in PR. Next: 1j `/auth/reset` page (closes gate a; first the sentry-import trap), 1k–1n confirm and request (1k hard gate: token fingerprint on the form, clear `ol_reset`); then gates (e), (f).
+- OTA-140 1j-0 in PR. Next: 1j `/auth/reset` page (closes gate a), 1k–1n confirm and request (1k hard gate: token fingerprint on the form, clear `ol_reset`); then gates (e), (f).
 - OTA-139 follow-up vii-c: typed email on `/auth/verify/expired` and on check-email once the flash is gone. Beta checks: pre-hydration POST answers with the state and carries `Origin`; VoiceOver/NVDA read `sent`.
 - OTA-213 build (error pages, design in #158); OTA-226 Minors from OTA-223; OTA-205 (High): 205-b and 205-c; OTA-214 slice B on its branch; OTA-215 web slice waits on OTA-216.
 ## Next 3 tasks
