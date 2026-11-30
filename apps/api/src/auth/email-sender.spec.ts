@@ -56,13 +56,19 @@ describe('emailSenderFor', () => {
   );
 
   it.each([undefined, 'console', 'smtp'] as const)(
-    'never lets production send, with EMAIL_PROVIDER %s: sign-up stays closed (ADR 0020 N5)',
-    (provider) => {
+    'never lets production send, with EMAIL_PROVIDER %s: sign-up stays closed (ADR 0020 N5), and password_changed, sent without canSend(), is refused',
+    async (provider) => {
       const sender = senderFor('production', provider);
 
       expect(sender.canSend()).toBe(false);
       expect(sender).not.toBeInstanceOf(ConsoleEmailSender);
       expect(sender).not.toBeInstanceOf(LoopbackSmtpEmailSender);
+      await expect(
+        sender.send({
+          kind: 'password_changed',
+          to: normaliseIdentifier('member1@example.test'),
+        }),
+      ).rejects.toThrow();
     },
   );
 

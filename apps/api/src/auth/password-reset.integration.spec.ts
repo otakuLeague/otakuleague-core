@@ -1105,8 +1105,9 @@ describe('POST /auth/password-reset (ADR 0021)', () => {
       await signIn(NEW_PASSWORD).expect(200);
       for (const spy of logged) {
         const calls = JSON.stringify(spy.mock.calls);
-        expect(calls).not.toContain(token);
-        expect(calls).not.toContain(NEW_PASSWORD);
+        for (const secret of [token, NEW_PASSWORD, MEMBER1]) {
+          expect(calls).not.toContain(secret);
+        }
       }
     });
 
@@ -1154,13 +1155,21 @@ describe('POST /auth/password-reset (ADR 0021)', () => {
       const userId = await seedAccount(1);
       const token = await issuedToken();
       const before = await snapshot(userId);
+      // Like ClosedEmailSender: canSend() false, and a send rejects.
       mail.open = false;
+      mail.failing = true;
+      const warn = vi
+        .spyOn(Logger.prototype, 'warn')
+        .mockImplementation(() => undefined);
 
       await resetConfirm({ token, newPassword: NEW_PASSWORD }).expect(204);
 
       expect(await changedMails()).toEqual([
         { kind: 'password_changed', to: MEMBER1 },
       ]);
+      expect(warn).toHaveBeenCalledExactlyOnceWith(
+        `Sending the password_changed email to user ${userId} failed; not retried.`,
+      );
       const after = await snapshot(userId);
       expect(after.user.sessionEpoch).toBe(before.user.sessionEpoch + 1);
       expect(after.tokens).toEqual([{ ...before.tokens[0], usedAt: NOW }]);
@@ -1476,5 +1485,31 @@ describe('POST /auth/password-reset (ADR 0021)', () => {
         await resetCheck({ token }).expect(204);
       },
     );
+
+    // Its own test, not a row above: here the change commits, so the opposite holds afterwards.
+    it('answers 503 when the COMMIT ran but its answer was lost: the password changed, no mail (ADR 0021 gate b, open)', async () => {
+      await seedAccount(1);
+      const token = await issuedToken();
+      vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+      const original = prisma.$transaction.bind(prisma);
+      vi.spyOn(prisma, '$transaction').mockImplementationOnce(
+        async (...args: Parameters<typeof original>) => {
+          await original(...args);
+          throw outage();
+        },
+      );
+      const newPassword = 'fake outage password 5';
+
+      const response = await resetConfirm({ token, newPassword });
+
+      expect(response.status).toBe(503);
+      expect(response.body).toEqual(SERVICE_UNAVAILABLE);
+      expect(await changedMails()).toEqual([]);
+      await request(app.getHttpServer())
+        .post('/auth/sign-in')
+        .set(WEB)
+        .send({ identifier: MEMBER1, password: newPassword })
+        .expect(200);
+    });
   });
 });

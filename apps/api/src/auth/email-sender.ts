@@ -23,7 +23,7 @@ export type AuthEmail =
       readonly token: string;
     }
   /**
-   * After every committed reset confirm (ADR 0021 gate b), to the account's stored address: a
+   * After a reset confirm the API saw commit (ADR 0021 gate b), to the account's stored address: a
    * mailbox reader who took the account cannot do it silently. No token, link, username, IP or time.
    */
   | { readonly kind: 'password_changed'; readonly to: NormalisedIdentifier };
@@ -39,9 +39,10 @@ export abstract class EmailSender {
 export const CONSOLE_EMAIL_PREFIX = 'Auth email (console sender, local only): ';
 
 /**
- * Development and test only (emailSenderFor). Writes one JSON line to stdout, straight, not
- * through the Logger, whose redaction would mask the token a developer needs to confirm: the one
- * recorded exception to "no secret in a log" (ADR 0020). JSON escapes any control character.
+ * Development and test only (emailSenderFor). Writes one JSON line, address and token included,
+ * to stdout, straight, not through the Logger, whose redaction would mask the token a developer
+ * needs to confirm: the one recorded exception to "no secret or address in a log" (ADR 0020).
+ * JSON escapes any control character.
  */
 export class ConsoleEmailSender extends EmailSender {
   canSend(): boolean {

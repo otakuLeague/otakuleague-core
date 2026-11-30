@@ -28,7 +28,11 @@ export class AuthEmailDispatcher implements OnModuleDestroy {
 
   constructor(private readonly mailer: EmailSender) {}
 
-  /** False when nothing can deliver mail: the routes then refuse or stay silent before any write (ADR 0020 N5). */
+  /**
+   * False when nothing can deliver mail: the routes then refuse or stay silent before any write
+   * (ADR 0020 N5). Reset confirm never asks: it dispatches `password_changed` regardless (ADR 0021
+   * gate b), so a per-kind rule for that kind belongs in `dispatch` or the adapter's `send`.
+   */
   canSend(): boolean {
     return this.mailer.canSend();
   }

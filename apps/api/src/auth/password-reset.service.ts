@@ -222,9 +222,9 @@ export class PasswordResetService {
    * written), which locks the user, so a racing confirm waits here and then finds the token used;
    * it returns the stored address, read under that lock, for the mail; (2) the atomic consume,
    * re-checking every liveness predicate at `now` and the owner; (3) `revokeAll` (epoch + 1,
-   * sessions deleted; the one writer of `session_epoch` besides sign out everywhere). Either
-   * update not matching exactly one row throws, so the hash of (1) is rolled back. Returns the
-   * address once committed, or null when rolled back (`token_invalid`).
+   * sessions deleted; the one writer of `session_epoch` besides sign out everywhere). (1)
+   * returning no row or (2) not matching exactly one throws, so the hash of (1) is rolled back.
+   * Returns the address once committed, or null when rolled back (`token_invalid`).
    */
   private async replacePassword(
     userId: string,
@@ -240,9 +240,9 @@ export class PasswordResetService {
               updated_at = ${now}::timestamptz
             WHERE id = ${userId}::uuid AND email_verified_at IS NOT NULL
             RETURNING email`;
+          // By primary key: one row or none.
           const [account] = changed;
-          if (account === undefined || changed.length !== 1)
-            throw new TokenInvalidRollback();
+          if (account === undefined) throw new TokenInvalidRollback();
           const consumed = await tx.$executeRaw`
             UPDATE auth_token SET used_at = ${now}::timestamptz
             WHERE token_hash = ${tokenHash} AND user_id = ${userId}::uuid

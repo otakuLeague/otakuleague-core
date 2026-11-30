@@ -156,7 +156,7 @@ export class PasswordResetController {
   })
   @ApiNoContentResponse({
     description:
-      'The password is changed, the link is spent and every session of the account is signed out. No session is issued: the member signs in with the new password.',
+      "The password is changed, the link is spent and every session of the account is signed out. No session is issued: the member signs in with the new password. A notification mail then goes to the account's address (best effort, after the answer).",
   })
   @ApiBadRequestResponse({
     description:
