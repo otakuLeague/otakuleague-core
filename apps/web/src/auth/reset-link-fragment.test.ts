@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 const ORIGIN = 'https://otakuleague.test';
 const TOKEN = 'fake-reset_token-Zx9Kq2Lm7Wv4Bn8Hr3Td6Yp1Fs';
 const { path } = PASSWORD_RESET_LINK;
+const ROUTER_STATE = { __NA: true };
 
 /** A fresh module, so the held fragment never leaks between tests. */
 async function freshGate() {
@@ -12,23 +13,28 @@ async function freshGate() {
 }
 
 /** Fake location and history; `replaceState` moves the fake location, as a browser does. */
-function fakeWindow(href: string, state: unknown = null) {
+function fakeWindow(href: string) {
   const url = new URL(href, ORIGIN);
-  const location = { pathname: url.pathname, hash: url.hash, reload: vi.fn() };
+  const location = {
+    pathname: url.pathname,
+    search: url.search,
+    hash: url.hash,
+    reload: vi.fn(),
+  };
   const replaceState = vi.fn((...args: [unknown, string, string]) => {
     const next = new URL(args[2], ORIGIN);
-    location.pathname = next.pathname;
-    location.hash = next.hash;
+    Object.assign(location, { pathname: next.pathname, search: '', hash: '' });
   });
   const events = new EventTarget();
-  const addEventListener = vi.fn((type: 'hashchange', listener: () => void) => {
-    events.addEventListener(type, listener);
-  });
-  const fireHashChange = () => events.dispatchEvent(new Event('hashchange'));
-  return {
-    win: { location, history: { state, replaceState }, addEventListener },
-    fireHashChange,
-  };
+  const addEventListener = vi.fn(
+    (type: 'hashchange' | 'pagehide', listener: () => void) => {
+      events.addEventListener(type, listener);
+    },
+  );
+  const fire = (type: 'hashchange' | 'pagehide') =>
+    events.dispatchEvent(new Event(type));
+  const history = { state: ROUTER_STATE, replaceState };
+  return { win: { location, history, addEventListener }, fire };
 }
 
 afterEach(() => {
@@ -37,30 +43,29 @@ afterEach(() => {
 });
 
 describe('captureResetLinkFragment (ADR 0021 Addendum 1h)', () => {
-  it('holds a well-formed token, strips the entry once, and hands the token over once', async () => {
-    const gate = await freshGate();
-    const { win } = fakeWindow(`${path}#token=${TOKEN}`);
+  it.each([
+    ['the mailed link', `#token=${TOKEN}`],
+    ['an extra key a mail rewriter added', `#token=${TOKEN}&x=1`],
+    ['a query as well', `?token=${TOKEN}#token=${TOKEN}`],
+  ])(
+    'holds the token from %s, strips once, hands it over once',
+    async (_case, rest) => {
+      const gate = await freshGate();
+      const { win } = fakeWindow(`${path}${rest}`);
 
-    gate.captureResetLinkFragment(win);
+      gate.captureResetLinkFragment(win);
 
-    expect(win.history.replaceState.mock.calls).toEqual([[null, '', path]]);
-    expect(win.location.hash).toBe('');
-    expect(gate.takeResetLinkFragment()).toEqual({
-      kind: 'token',
-      token: TOKEN,
-    });
-    expect(gate.takeResetLinkFragment()).toEqual({ kind: 'absent' });
-  });
-
-  it("passes the router's history state through", async () => {
-    const gate = await freshGate();
-    const state = { __NA: true };
-    const { win } = fakeWindow(`${path}#token=${TOKEN}`, state);
-
-    gate.captureResetLinkFragment(win);
-
-    expect(win.history.replaceState.mock.calls[0]?.[0]).toBe(state);
-  });
+      expect(win.history.replaceState.mock.calls).toEqual([
+        [ROUTER_STATE, '', path],
+      ]);
+      expect(win.history.replaceState.mock.calls[0]?.[0]).toBe(ROUTER_STATE);
+      expect(gate.takeResetLinkFragment()).toEqual({
+        kind: 'token',
+        token: TOKEN,
+      });
+      expect(gate.takeResetLinkFragment()).toEqual({ kind: 'absent' });
+    },
+  );
 
   it.each([
     ['two token keys', `#token=${TOKEN}&token=${TOKEN}`],
@@ -71,27 +76,17 @@ describe('captureResetLinkFragment (ADR 0021 Addendum 1h)', () => {
     ['a bare token', `#${TOKEN}`],
     ['an empty token', '#token='],
     ['another key', '#other=x'],
-  ])('strips an unusable fragment (%s)', async (_case, hash) => {
+    ['a query alone', `?token=${TOKEN}`],
+  ])('strips an unusable link (%s)', async (_case, rest) => {
     const gate = await freshGate();
-    const { win } = fakeWindow(`${path}${hash}`);
+    const { win } = fakeWindow(`${path}${rest}`);
 
     gate.captureResetLinkFragment(win);
 
-    expect(win.history.replaceState.mock.calls).toEqual([[null, '', path]]);
+    expect(win.history.replaceState.mock.calls).toEqual([
+      [ROUTER_STATE, '', path],
+    ]);
     expect(gate.takeResetLinkFragment()).toEqual({ kind: 'unusable' });
-  });
-
-  it('drops a query along with the fragment', async () => {
-    const gate = await freshGate();
-    const { win } = fakeWindow(`${path}?token=${TOKEN}#token=${TOKEN}`);
-
-    gate.captureResetLinkFragment(win);
-
-    expect(win.history.replaceState.mock.calls).toEqual([[null, '', path]]);
-    expect(gate.takeResetLinkFragment()).toEqual({
-      kind: 'token',
-      token: TOKEN,
-    });
   });
 
   it.each([
@@ -107,7 +102,10 @@ describe('captureResetLinkFragment (ADR 0021 Addendum 1h)', () => {
     gate.captureResetLinkFragment(win);
 
     expect(win.history.replaceState).not.toHaveBeenCalled();
-    expect(win.addEventListener).toHaveBeenCalledTimes(1);
+    expect(win.addEventListener.mock.calls.map(([type]) => type)).toEqual([
+      'hashchange',
+      'pagehide',
+    ]);
     expect(gate.takeResetLinkFragment()).toEqual({ kind: 'absent' });
   });
 
@@ -125,19 +123,44 @@ describe('captureResetLinkFragment (ADR 0021 Addendum 1h)', () => {
     });
   });
 
-  it('reloads once when a fragment arrives on the reset page, never elsewhere or with none', async () => {
-    const gate = await freshGate();
-    const { win, fireHashChange } = fakeWindow(`${path}#token=${TOKEN}`);
-    gate.captureResetLinkFragment(win);
-    expect(win.addEventListener.mock.calls).toEqual([
-      ['hashchange', expect.any(Function) as unknown],
-    ]);
+  it('drops the token on pagehide, and when taken from another path', async () => {
+    for (const leave of ['pagehide', 'navigate'] as const) {
+      const gate = await freshGate();
+      const { win, fire } = fakeWindow(`${path}#token=${TOKEN}`);
+      gate.captureResetLinkFragment(win);
 
-    fireHashChange();
+      if (leave === 'pagehide') fire('pagehide');
+      else win.location.pathname = '/faq';
+      expect(gate.takeResetLinkFragment()).toEqual({ kind: 'absent' });
+      win.location.pathname = path;
+      expect(gate.takeResetLinkFragment()).toEqual({ kind: 'absent' });
+    }
+  });
+
+  it('reloads once when a token fragment arrives on the reset page, never for another hash or page', async () => {
+    const gate = await freshGate();
+    const { win, fire } = fakeWindow(`${path}#token=${TOKEN}`);
+    gate.captureResetLinkFragment(win);
+
+    fire('hashchange');
+    win.location.hash = '#main';
+    fire('hashchange');
     win.location.hash = `#token=${TOKEN}`;
-    fireHashChange();
+    fire('hashchange');
     win.location.pathname = '/faq';
-    fireHashChange();
+    fire('hashchange');
+
+    expect(win.location.reload).toHaveBeenCalledTimes(1);
+  });
+
+  it('reloads when the link arrives after a client navigation to the reset page', async () => {
+    const gate = await freshGate();
+    const { win, fire } = fakeWindow('/faq');
+    gate.captureResetLinkFragment(win);
+
+    win.location.pathname = path;
+    win.location.hash = `#token=${TOKEN}`;
+    fire('hashchange');
 
     expect(win.location.reload).toHaveBeenCalledTimes(1);
   });
@@ -149,26 +172,24 @@ describe('captureResetLinkFragment (ADR 0021 Addendum 1h)', () => {
     expect(gate.takeResetLinkFragment()).toEqual({ kind: 'absent' });
   });
 
-  it('puts the token in no console call and no thrown message', async () => {
+  it('puts the token in no console call and throws nothing', async () => {
     const consoleCalls = (
       ['log', 'info', 'warn', 'error', 'debug'] as const
     ).map((method) => vi.spyOn(console, method));
-    const thrown: unknown[] = [];
-    for (const hash of [`#token=${TOKEN}`, `#token=${TOKEN}A`, `#${TOKEN}`]) {
+    for (const rest of [`#token=${TOKEN}`, `?token=${TOKEN}`, `#${TOKEN}`]) {
       const gate = await freshGate();
-      const { win, fireHashChange } = fakeWindow(`${path}${hash}`);
+      const { win, fire } = fakeWindow(`${path}${rest}`);
       win.history.replaceState.mockImplementation(() => {
         throw new Error('replaceState refused');
       });
-      try {
+
+      expect(() => {
         gate.captureResetLinkFragment(win);
-        fireHashChange();
-      } catch (error) {
-        thrown.push(error);
-      }
+        fire('hashchange');
+        fire('pagehide');
+      }).not.toThrow();
     }
 
-    expect(thrown).toEqual([]);
     expect(consoleCalls.flatMap((spy) => spy.mock.calls)).toEqual([]);
   });
 });

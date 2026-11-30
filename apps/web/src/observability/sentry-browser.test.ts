@@ -220,6 +220,7 @@ describe('browser Sentry options', () => {
       `${path}#${tokenParam}=${RESET_TOKEN}`,
     );
     captureResetLinkFragment(window);
+    const taken = takeResetLinkFragment();
     // A real page has no client before init; earlier tests' clients recorded the setup navigation.
     Sentry.getIsolationScope().clearBreadcrumbs();
     Sentry.getCurrentScope().clearBreadcrumbs();
@@ -242,10 +243,7 @@ describe('browser Sentry options', () => {
     Sentry.captureException(new Error('reset page failed'));
     await Sentry.flush(2000);
 
-    expect(takeResetLinkFragment()).toEqual({
-      kind: 'token',
-      token: RESET_TOKEN,
-    });
+    expect(taken).toEqual({ kind: 'token', token: RESET_TOKEN });
     expect(eventEnvelopes(sent)).toHaveLength(1);
     expect(raw.join('\n')).toContain(
       `"from":"${path}","to":"${path}/password"`,

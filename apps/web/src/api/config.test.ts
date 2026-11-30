@@ -238,7 +238,7 @@ it('next.config.ts keeps Server Action arguments out of the dev log, serves the 
   // Next tests each pattern against the request's path and query: the mailed link's token stays
   // out of the dev request log.
   expect(nextConfig).toContain(
-    'incomingRequests: { ignore: [/^\\/auth\\/verify/] },',
+    'incomingRequests: { ignore: [/^\\/auth\\/verify/, /^\\/auth\\/reset/] },',
   );
   expect(
     /^\/auth\/verify/.test(
