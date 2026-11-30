@@ -2,7 +2,7 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import * as Sentry from '@sentry/nextjs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import ErrorPage from './error';
-import NotFound from './not-found';
+import NotFound, { metadata as notFoundMetadata } from './not-found';
 
 function internalError(): Error & { digest: string } {
   const error = new Error('connect ECONNREFUSED 10.0.0.5:5432');
@@ -54,14 +54,25 @@ describe('error pages', () => {
     expect(Sentry.captureException).not.toHaveBeenCalled();
   });
 
-  it('not-found.tsx explains the page is missing and links home', () => {
-    render(<NotFound />);
+  it('not-found.tsx explains the page is missing and offers two ways out', () => {
+    const { container } = render(<NotFound />);
 
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe(
-      'Page not found',
+      'This page wandered off',
     );
+    expect(screen.getByRole('main').id).toBe('main');
     expect(
-      screen.getByRole('link', { name: 'Back to home' }).getAttribute('href'),
+      screen.getByRole('link', { name: 'Go home' }).getAttribute('href'),
     ).toBe('/');
+    expect(
+      screen
+        .getByRole('link', { name: 'Browse this season' })
+        .getAttribute('href'),
+    ).toBe('/season');
+    expect(screen.queryByRole('search')).toBeNull();
+    expect(notFoundMetadata.title).toBe('Page not found');
+    expect(
+      container.querySelector('.err-art')?.getAttribute('aria-hidden'),
+    ).toBe('true');
   });
 });
