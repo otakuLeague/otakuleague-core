@@ -89,22 +89,28 @@ export interface SignInResponse {
 
 /**
  * The mailed confirmation link, written once (ADR 0015 Addendum 1f-vi): the email builds
- * `<WEB_PUBLIC_URL><path>?<tokenParam>=<token>` from it, and the web serves `path` as a GET route
- * handler. The parameter stays `token`, a name the redaction pattern masks in any text.
+ * `<WEB_PUBLIC_URL><path>?<tokenParam>=<token>` from it (`tokenIn: 'query'`), and the web serves
+ * `path` as a GET route handler, which needs the token on the server. The parameter stays `token`,
+ * a name the redaction pattern masks in any text.
  */
 export const EMAIL_VERIFICATION_LINK = {
   path: '/auth/verify',
   tokenParam: 'token',
+  tokenIn: 'query',
 } as const;
 
 /**
- * The mailed password-reset link (ADR 0021), built like `EMAIL_VERIFICATION_LINK`. Only the dev
- * mail uses it until the web slice serves `path`, which may rename it. The token alone sets a new
- * password, so the web must keep it out of request logs before a real sender exists.
+ * The mailed password-reset link (ADR 0021 Decision 6): the email builds
+ * `<WEB_PUBLIC_URL><path>#<tokenParam>=<token>` from it (`tokenIn: 'fragment'`). A browser never
+ * sends a fragment, so the token, which alone sets a new password, stays out of every server log,
+ * `Referer` and proxy. Of our reporters, only the browser Sentry SDK sees it, and the shared
+ * scrubbers cut it; the browser history holds it too until the page strips it. The
+ * page that serves `path` (a later web slice, which may rename it) must strip the fragment at once.
  */
 export const PASSWORD_RESET_LINK = {
   path: '/auth/reset',
   tokenParam: 'token',
+  tokenIn: 'fragment',
 } as const;
 
 /** POST /auth/email-verification/confirm body (ADR 0020 Addendum 1e-ii). Sent only by the web server. */

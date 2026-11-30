@@ -7,6 +7,7 @@ void describe('EMAIL_VERIFICATION_LINK (ADR 0015 Addendum 1f-vi)', () => {
     assert.deepEqual(EMAIL_VERIFICATION_LINK, {
       path: '/auth/verify',
       tokenParam: 'token',
+      tokenIn: 'query',
     });
   });
 
