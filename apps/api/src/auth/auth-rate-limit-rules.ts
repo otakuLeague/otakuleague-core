@@ -43,6 +43,8 @@ export const PER_IP_LIMITS = {
   'password-reset-request': { limit: 10, windowMs: HOUR_MS },
   /** ADR 0021 Decision 5: reset check and confirm share it (named for the resource); /64 only. */
   'password-reset-token': { limit: 10, windowMs: 15 * MINUTE_MS },
+  /** ADR 0015 Addendum (OTA-180) Decision 6: sign-in's per-IP number. */
+  'password-change': { limit: 30, windowMs: 15 * MINUTE_MS },
 } as const satisfies Record<string, RateLimitRule>;
 
 /**
@@ -74,8 +76,20 @@ export const CONFIRM_PASSWORD_LIMIT = {
   windowMs: HOUR_MS,
 } as const satisfies RateLimitRule;
 
+/**
+ * Attempts per account (the signed-in user id, from any IP), counted after the route's per-IP key
+ * (ADR 0015 Addendum (OTA-180) Decision 6); a test pins these numbers.
+ */
+export const ACCOUNT_LIMITS = {
+  /** Sign-in's (identifier, IP) number: 5 password checks per account per 15 min. */
+  'password-change': { limit: 5, windowMs: 15 * MINUTE_MS },
+} as const satisfies Partial<Record<PerIpRoute, RateLimitRule>>;
+
 export type PerIpRoute = keyof typeof PER_IP_LIMITS;
 
+export type AccountRoute = keyof typeof ACCOUNT_LIMITS;
+
+/** Every account route is a per-IP route too, so `password-change` is in here through PerIpRoute. */
 export type AuthRateLimitRoute = 'sign-in' | PerIpRoute;
 
 export type RateLimitScope = keyof ScopeParts;
@@ -101,6 +115,8 @@ interface ScopeParts {
   readonly identifierIp: readonly [NormalisedIdentifier, ClientIpKey];
   readonly identifier: readonly [NormalisedIdentifier];
   readonly ipv6Site: readonly [Ipv6SiteKey];
+  /** The user id of the asking session, never a value from the request. */
+  readonly account: readonly [string];
 }
 
 declare const rateLimitKeyBrand: unique symbol;
@@ -225,6 +241,30 @@ export function confirmPasswordHits(
         email,
       ]),
       rule: CONFIRM_PASSWORD_LIMIT,
+    },
+  ];
+  return hits as RateLimitHits;
+}
+
+/**
+ * A signed-in route's keys: the IP (the very key perIpHits gives the route, no /48: every attempt
+ * needs a verified account's session) under PER_IP_LIMITS, then the account under ACCOUNT_LIMITS.
+ * The IP goes first, so one IP refused at its limit never spends the account's budget.
+ */
+export function accountHits(
+  hmacKey: KeyObject,
+  route: AccountRoute,
+  ip: ClientIpKey,
+  userId: string,
+): RateLimitHits {
+  const hits: readonly [RateLimitHit, RateLimitHit] = [
+    {
+      key: rateLimitKey(hmacKey, route, 'ip', [ip]),
+      rule: PER_IP_LIMITS[route],
+    },
+    {
+      key: rateLimitKey(hmacKey, route, 'account', [userId]),
+      rule: ACCOUNT_LIMITS[route],
     },
   ];
   return hits as RateLimitHits;
