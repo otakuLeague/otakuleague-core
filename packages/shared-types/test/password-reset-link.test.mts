@@ -7,10 +7,11 @@ import {
 } from '@otakuleague/shared-types';
 
 void describe('PASSWORD_RESET_LINK (ADR 0021)', () => {
-  void it('pins the path the dev mail links to and the parameter it writes', () => {
+  void it('pins the path the dev mail links to, the parameter it writes and the fragment', () => {
     assert.deepEqual(PASSWORD_RESET_LINK, {
       path: '/auth/reset',
       tokenParam: 'token',
+      tokenIn: 'fragment',
     });
   });
 
@@ -21,7 +22,7 @@ void describe('PASSWORD_RESET_LINK (ADR 0021)', () => {
   void it('names a parameter the redaction masks in any text', () => {
     const token = 'A'.repeat(43);
     const { path, tokenParam } = PASSWORD_RESET_LINK;
-    const redacted = redactText(`GET ${path}?${tokenParam}=${token}`);
+    const redacted = redactText(`GET ${path}#${tokenParam}=${token}`);
 
     assert.equal(redacted.includes(token), false);
   });

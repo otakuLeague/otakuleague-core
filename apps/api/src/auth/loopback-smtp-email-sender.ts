@@ -77,15 +77,27 @@ export class SmtpSendError extends Error {
 /** The links a mail can carry, each defined once in shared types. */
 type MailedLink = typeof EMAIL_VERIFICATION_LINK | typeof PASSWORD_RESET_LINK;
 
-/** `<origin><path>?token=<token>`: the origin only, so credentials or a path in the URL never reach a mail. */
+/**
+ * `<origin><path>?token=<token>` for a `query` link, `<origin><path>#token=<token>` for a
+ * `fragment` one, which a browser never sends to a server (ADR 0021 Decision 6). The origin only,
+ * so credentials or a path in the URL never reach a mail; the token is encoded either way, so it
+ * can never add a parameter or a fragment.
+ */
 export function tokenLink(
   target: MailedLink,
   webPublicUrl: string,
   token: string,
 ): string {
   const link = new URL(target.path, new URL(webPublicUrl).origin);
-  link.searchParams.set(target.tokenParam, token);
-  return link.href;
+  switch (target.tokenIn) {
+    case 'query':
+      link.searchParams.set(target.tokenParam, token);
+      return link.href;
+    case 'fragment':
+      // The hash setter leaves "&", "=" and "#" as they are, hence the encoding.
+      link.hash = `${target.tokenParam}=${encodeURIComponent(token)}`;
+      return link.href;
+  }
 }
 
 function contentOf(

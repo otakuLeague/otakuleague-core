@@ -228,7 +228,7 @@ describe('LoopbackSmtpEmailSender', () => {
     ]);
     expect(smtp.dataLines.slice(9)).toEqual([
       'Choose a new password with this link. It works once and expires in one hour:',
-      `http://localhost:3000/auth/reset?token=${TOKEN}`,
+      `http://localhost:3000/auth/reset#token=${TOKEN}`,
       '',
       'If you did not ask for this, ignore this email: your password has not changed.',
     ]);
@@ -503,13 +503,33 @@ describe('tokenLink', () => {
       `http://localhost:3000/auth/verify?token=${TOKEN}`,
     );
     expect(tokenLink(PASSWORD_RESET_LINK, webPublicUrl, TOKEN)).toBe(
-      `http://localhost:3000/auth/reset?token=${TOKEN}`,
+      `http://localhost:3000/auth/reset#token=${TOKEN}`,
     );
   });
 
   it('encodes a token, so it can never add a parameter or a fragment', () => {
     expect(
+      tokenLink(EMAIL_VERIFICATION_LINK, 'http://localhost:3000', 'a&b=c#d'),
+    ).toBe('http://localhost:3000/auth/verify?token=a%26b%3Dc%23d');
+    expect(
       tokenLink(PASSWORD_RESET_LINK, 'http://localhost:3000', 'a&b=c#d'),
-    ).toBe('http://localhost:3000/auth/reset?token=a%26b%3Dc%23d');
+    ).toBe('http://localhost:3000/auth/reset#token=a%26b%3Dc%23d');
   });
+
+  it.each([TOKEN, 'a&b=c#d', 'a+b c%2F?'])(
+    'puts the reset token %s in the fragment only, read back whole (ADR 0021 Decision 6)',
+    (token) => {
+      const link = new URL(
+        tokenLink(PASSWORD_RESET_LINK, 'http://localhost:3000', token),
+      );
+
+      expect(link.search).toBe('');
+      expect(link.pathname).toBe(PASSWORD_RESET_LINK.path);
+      expect(
+        new URLSearchParams(link.hash.slice(1)).getAll(
+          PASSWORD_RESET_LINK.tokenParam,
+        ),
+      ).toEqual([token]);
+    },
+  );
 });

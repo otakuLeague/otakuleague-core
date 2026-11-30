@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
+  PASSWORD_RESET_LINK,
   redactText,
   redactValue,
   scrubBreadcrumb,
@@ -361,5 +362,94 @@ void describe('scrubBreadcrumb', () => {
   void it('keeps a breadcrumb without data as it is', () => {
     const click = { category: 'ui.click', message: 'button' };
     assert.equal(scrubBreadcrumb(click), click);
+  });
+});
+
+// The browser SDK sees the fragment a server never gets; its own urlQueryParams filter keeps it.
+void describe('the password-reset link in the fragment (ADR 0021 Decision 6)', () => {
+  const token = 'fake-reset_token-Zx9Kq2Lm7Wv4Bn8Hr3Td6Yp1Fs';
+  const { path, tokenParam } = PASSWORD_RESET_LINK;
+  const origin = 'https://otakuleague.com';
+  const page = `${origin}${path}`;
+  const link = `${page}#${tokenParam}=${token}`;
+
+  void it('uses a token shaped like a real one', () => {
+    assert.match(token, /^[A-Za-z0-9_-]{43}$/);
+  });
+
+  void it('cuts it from the request URL, absolute or relative', () => {
+    assert.equal(scrubErrorEvent({ request: { url: link } }).request.url, page);
+    assert.equal(
+      scrubErrorEvent({ request: { url: `${path}#${tokenParam}=${token}` } })
+        .request.url,
+      path,
+    );
+  });
+
+  void it('cuts it from navigation, fetch and XHR breadcrumbs', () => {
+    assert.deepEqual(
+      scrubBreadcrumb({
+        category: 'navigation',
+        data: { from: '/auth/sign-in', to: link },
+      }),
+      { category: 'navigation', data: { from: '/auth/sign-in', to: page } },
+    );
+    assert.deepEqual(
+      scrubBreadcrumb({
+        category: 'navigation',
+        data: { from: `${path}#${tokenParam}=${token}`, to: path },
+      }),
+      { category: 'navigation', data: { from: path, to: path } },
+    );
+    for (const category of ['fetch', 'xhr']) {
+      assert.deepEqual(
+        scrubBreadcrumb({
+          category,
+          data: { method: 'GET', url: link, status_code: 200 },
+        }),
+        { category, data: { method: 'GET', url: page, status_code: 200 } },
+      );
+    }
+  });
+
+  void it('cuts it with a query before or after the fragment', () => {
+    for (const url of [
+      `${page}?utm_source=mail#${tokenParam}=${token}`,
+      `${link}?utm_source=mail`,
+    ]) {
+      assert.equal(scrubErrorEvent({ request: { url } }).request.url, page);
+      assert.deepEqual(
+        scrubBreadcrumb({ category: 'navigation', data: { to: url } }),
+        { category: 'navigation', data: { to: page } },
+      );
+    }
+  });
+
+  void it('leaves it nowhere in a whole event, outside the URL fields too', () => {
+    const event = {
+      request: { url: link },
+      transaction: `${path}#${tokenParam}=${token}`,
+      tags: { url: link },
+      exception: {
+        values: [
+          {
+            value: 'reset page failed',
+            stacktrace: { frames: [{ filename: link, abs_path: link }] },
+          },
+        ],
+      },
+      breadcrumbs: [
+        {
+          category: 'ui.click',
+          message: `a.reset[href="${path}#${tokenParam}=${token}"]`,
+        },
+        { category: 'navigation', data: { from: link, to: page } },
+      ],
+    };
+
+    assert.equal(JSON.stringify(event).includes(token), true);
+    const scrubbed = JSON.stringify(scrubErrorEvent(event));
+    assert.equal(scrubbed.includes(token), false);
+    assert.equal(scrubbed.includes(path), true);
   });
 });
