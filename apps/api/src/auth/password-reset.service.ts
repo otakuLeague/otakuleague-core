@@ -180,8 +180,11 @@ export class PasswordResetService {
    * the counter check shares; one instant; check's live-token read, so a dead token is
    * `token_invalid` before any hash (P4); exactly one `PasswordHasher.hash` outside any
    * transaction (AUTH_BUSY is thrown there, nothing spent); then `replacePassword`. The account
-   * comes from the token row only. No session, no mail (the "password changed" mail is slice 1g).
-   * Logs nothing; database errors propagate (503), never a 204.
+   * comes from the token row only. No session. After the COMMIT only (gate b), `password_changed`
+   * to the address the user update returned, through the dispatcher after the answer. Never behind
+   * `canSend()`: a closed sender must not make a change silent, and stays inert anyway because
+   * request writes no token while it is closed. Logs nothing but a failed send (user id only, in
+   * the dispatcher); database errors propagate (503), never a 204.
    */
   async confirmReset(
     attempt: PasswordResetConfirmAttempt,
@@ -195,7 +198,15 @@ export class PasswordResetService {
     const userId = await this.findLiveResetToken(tokenHash, now);
     if (userId === null) return TOKEN_INVALID;
     const passwordHash = await this.hasher.hash(attempt.newPassword);
-    return this.replacePassword(userId, tokenHash, passwordHash, now);
+    const email = await this.replacePassword(
+      userId,
+      tokenHash,
+      passwordHash,
+      now,
+    );
+    if (email === null) return TOKEN_INVALID;
+    this.mails.dispatch({ kind: 'password_changed', to: email }, userId);
+    return PASSWORD_CHANGED;
   }
 
   /** Decision 5: check and confirm share this one counter, 10 per IP per 15 min, /64 only. */
@@ -209,25 +220,29 @@ export class PasswordResetService {
    * One READ COMMITTED transaction, locks in the house order app_user, auth_token, auth_session:
    * (1) the new hash, confirmed users only (Decision 7 gate; `email_verified_at` is never
    * written), which locks the user, so a racing confirm waits here and then finds the token used;
-   * (2) the atomic consume, re-checking every liveness predicate at `now` and the owner; (3)
-   * `revokeAll` (epoch + 1, sessions deleted; the one writer of `session_epoch` besides sign out
-   * everywhere). Either update not matching exactly one row throws, so the hash of (1) is rolled
-   * back: `token_invalid`.
+   * it returns the stored address, read under that lock, for the mail; (2) the atomic consume,
+   * re-checking every liveness predicate at `now` and the owner; (3) `revokeAll` (epoch + 1,
+   * sessions deleted; the one writer of `session_epoch` besides sign out everywhere). (1)
+   * returning no row or (2) not matching exactly one throws, so the hash of (1) is rolled back.
+   * Returns the address once committed, or null when rolled back (`token_invalid`).
    */
   private async replacePassword(
     userId: string,
     tokenHash: Uint8Array<ArrayBuffer>,
     passwordHash: string,
     now: string,
-  ): Promise<PasswordResetConfirmOutcome> {
+  ): Promise<NormalisedIdentifier | null> {
     try {
-      await this.prisma.$transaction(
-        async (tx): Promise<void> => {
-          const changed = await tx.$executeRaw`
+      return await this.prisma.$transaction(
+        async (tx): Promise<NormalisedIdentifier> => {
+          const changed = await tx.$queryRaw<{ email: string }[]>`
             UPDATE app_user SET password_hash = ${passwordHash},
               updated_at = ${now}::timestamptz
-            WHERE id = ${userId}::uuid AND email_verified_at IS NOT NULL`;
-          if (changed !== 1) throw new TokenInvalidRollback();
+            WHERE id = ${userId}::uuid AND email_verified_at IS NOT NULL
+            RETURNING email`;
+          // By primary key: one row or none.
+          const [account] = changed;
+          if (account === undefined) throw new TokenInvalidRollback();
           const consumed = await tx.$executeRaw`
             UPDATE auth_token SET used_at = ${now}::timestamptz
             WHERE token_hash = ${tokenHash} AND user_id = ${userId}::uuid
@@ -235,15 +250,17 @@ export class PasswordResetService {
               AND used_at IS NULL AND expires_at > ${now}::timestamptz`;
           if (consumed !== 1) throw new TokenInvalidRollback();
           await this.sessions.revokeAll(userId, tx);
+          // Stored as normaliseIdentifier output by sign-up (lower case also by an SQL CHECK), so
+          // this changes nothing: it only types the address.
+          return normaliseIdentifier(account.email);
         },
         // Explicit: revokeAll and the lock wait above rely on READ COMMITTED re-reading the row.
         { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted },
       );
     } catch (error) {
-      if (error instanceof TokenInvalidRollback) return TOKEN_INVALID;
+      if (error instanceof TokenInvalidRollback) return null;
       throw error;
     }
-    return PASSWORD_CHANGED;
   }
 
   /**

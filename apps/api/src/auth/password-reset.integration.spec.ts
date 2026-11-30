@@ -81,10 +81,14 @@ class MovableClock extends Clock {
   }
 }
 
-/** Keeps every mail: the test reads the token from the member's mailbox; `open` is canSend(). */
+/**
+ * Keeps every mail: the test reads the token from the member's mailbox; `open` is canSend(),
+ * `failing` a provider error (recorded first, then rejected with the address in the reason).
+ */
 class RecordingEmailSender extends EmailSender {
   readonly sent: AuthEmail[] = [];
   open = true;
+  failing = false;
 
   canSend(): boolean {
     return this.open;
@@ -92,7 +96,9 @@ class RecordingEmailSender extends EmailSender {
 
   send(email: AuthEmail): Promise<void> {
     this.sent.push(email);
-    return Promise.resolve();
+    return this.failing
+      ? Promise.reject(new Error(`fake send failure for ${email.to}`))
+      : Promise.resolve();
   }
 }
 
@@ -184,6 +190,11 @@ describe('POST /auth/password-reset (ADR 0021)', () => {
   async function mails(): Promise<AuthEmail[]> {
     await dispatcher.settle();
     return [...mail.sent];
+  }
+
+  /** Gate b: the "your password was changed" mails, after every send settled. */
+  async function changedMails(): Promise<AuthEmail[]> {
+    return (await mails()).filter((sent) => sent.kind === 'password_changed');
   }
 
   async function lastResetToken(): Promise<string> {
@@ -301,6 +312,7 @@ describe('POST /auth/password-reset (ADR 0021)', () => {
     await truncateAllTables(prisma);
     clock.offsetMs = 0;
     mail.open = true;
+    mail.failing = false;
     mail.sent.splice(0);
     argon2.reset();
   });
@@ -673,7 +685,11 @@ describe('POST /auth/password-reset (ADR 0021)', () => {
 
       const second = await issuedToken();
 
-      expect(await mails()).toHaveLength(2);
+      expect((await mails()).map((sent) => sent.kind)).toEqual([
+        'password_reset',
+        'password_changed',
+        'password_reset',
+      ]);
       expect(await tokenRows({ userId })).toEqual([
         expect.objectContaining({
           tokenHash: hex(hashAuthToken(second)),
@@ -1019,7 +1035,7 @@ describe('POST /auth/password-reset (ADR 0021)', () => {
       throw new Error(`Only ${argon2.derives} of ${count} hashes started`);
     }
 
-    it('changes the password, spends the token, signs every device out at once and issues no session; nothing logged, another member untouched', async () => {
+    it('changes the password, spends the token, signs every device out at once, issues no session and mails password_changed once; nothing logged, another member untouched', async () => {
       const userId = await seedAccount(1);
       const otherId = await seedAccount(2);
       await prisma.user.update({
@@ -1071,6 +1087,10 @@ describe('POST /auth/password-reset (ADR 0021)', () => {
       expect(response.headers['cache-control']).toBe('no-store');
       expect(response.headers['set-cookie']).toBeUndefined();
       expect(argon2.derives).toBe(derives + 1);
+      expect(await mails()).toEqual([
+        { kind: 'password_reset', to: MEMBER1, token },
+        { kind: 'password_changed', to: MEMBER1 },
+      ]);
       await me(oldSession).expect(401, UNAUTHORIZED);
       await me(secondSession).expect(401, UNAUTHORIZED);
       await me(otherSession).expect(200);
@@ -1085,12 +1105,13 @@ describe('POST /auth/password-reset (ADR 0021)', () => {
       await signIn(NEW_PASSWORD).expect(200);
       for (const spy of logged) {
         const calls = JSON.stringify(spy.mock.calls);
-        expect(calls).not.toContain(token);
-        expect(calls).not.toContain(NEW_PASSWORD);
+        for (const secret of [token, NEW_PASSWORD, MEMBER1]) {
+          expect(calls).not.toContain(secret);
+        }
       }
     });
 
-    it('spends the token once: a replay is 400 with no hash and changes nothing', async () => {
+    it('spends the token once: a replay is 400 with no hash, changes nothing and mails nothing', async () => {
       const userId = await seedAccount(1);
       const token = await issuedToken();
       await resetConfirm({ token, newPassword: NEW_PASSWORD }).expect(204);
@@ -1104,9 +1125,58 @@ describe('POST /auth/password-reset (ADR 0021)', () => {
 
       expect(argon2.derives).toBe(1);
       expect(await snapshot(userId)).toEqual(after);
+      expect(await changedMails()).toHaveLength(1);
     });
 
-    it('lets one of five parallel confirms with one token win (P2): one 204, four 400, epoch + 1, the winner hash stored', async () => {
+    it('still answers 204 when the password_changed mail fails: the change stands, one warning with the user id only', async () => {
+      const userId = await seedAccount(1);
+      const token = await issuedToken();
+      mail.failing = true;
+      const warn = vi
+        .spyOn(Logger.prototype, 'warn')
+        .mockImplementation(() => undefined);
+
+      await resetConfirm({ token, newPassword: NEW_PASSWORD }).expect(204);
+
+      expect(await changedMails()).toEqual([
+        { kind: 'password_changed', to: MEMBER1 },
+      ]);
+      expect(warn).toHaveBeenCalledExactlyOnceWith(
+        `Sending the password_changed email to user ${userId} failed; not retried.`,
+      );
+      const logged = JSON.stringify(warn.mock.calls);
+      for (const secret of [MEMBER1, token, NEW_PASSWORD]) {
+        expect(logged).not.toContain(secret);
+      }
+      await signIn(NEW_PASSWORD).expect(200);
+    });
+
+    it('hands password_changed to a sender closed since the link was mailed: the change commits, the mail is not skipped', async () => {
+      const userId = await seedAccount(1);
+      const token = await issuedToken();
+      const before = await snapshot(userId);
+      // Like ClosedEmailSender: canSend() false, and a send rejects.
+      mail.open = false;
+      mail.failing = true;
+      const warn = vi
+        .spyOn(Logger.prototype, 'warn')
+        .mockImplementation(() => undefined);
+
+      await resetConfirm({ token, newPassword: NEW_PASSWORD }).expect(204);
+
+      expect(await changedMails()).toEqual([
+        { kind: 'password_changed', to: MEMBER1 },
+      ]);
+      expect(warn).toHaveBeenCalledExactlyOnceWith(
+        `Sending the password_changed email to user ${userId} failed; not retried.`,
+      );
+      const after = await snapshot(userId);
+      expect(after.user.sessionEpoch).toBe(before.user.sessionEpoch + 1);
+      expect(after.tokens).toEqual([{ ...before.tokens[0], usedAt: NOW }]);
+      await signIn(NEW_PASSWORD).expect(200);
+    });
+
+    it('lets one of five parallel confirms with one token win (P2): one 204, four 400, epoch + 1, the winner hash stored, one mail', async () => {
       const userId = await seedAccount(1);
       const token = await issuedToken();
       const before = await snapshot(userId);
@@ -1139,6 +1209,9 @@ describe('POST /auth/password-reset (ADR 0021)', () => {
           password === winner ? 'match' : 'mismatch',
         );
       }
+      expect(await changedMails()).toEqual([
+        { kind: 'password_changed', to: MEMBER1 },
+      ]);
     });
 
     it('answers 429 AUTH_BUSY with Retry-After 1 past 2 running and 8 waiting hashes: one winner after release', async () => {
@@ -1174,6 +1247,7 @@ describe('POST /auth/password-reset (ADR 0021)', () => {
       expect(others).toEqual([204, ...Array<number>(callers - 2).fill(400)]);
       const { user } = await snapshot(userId);
       expect(user.sessionEpoch).toBe(before.user.sessionEpoch + 1);
+      expect(await changedMails()).toHaveLength(1);
     });
 
     it('is dead at exactly created_at + 1 h with no hash; read live 1 ms before, it still wins after a hash that crosses the hour', async () => {
@@ -1188,6 +1262,7 @@ describe('POST /auth/password-reset (ADR 0021)', () => {
       );
       expect(argon2.derives).toBe(0);
       expect(await snapshot(userId)).toEqual(before);
+      expect(await changedMails()).toEqual([]);
 
       clock.offsetMs = HOUR - 1;
       const release = argon2.hold();
@@ -1202,6 +1277,7 @@ describe('POST /auth/password-reset (ADR 0021)', () => {
       expect((await snapshot(userId)).tokens).toEqual([
         { ...before.tokens[0], usedAt: at(HOUR - 1) },
       ]);
+      expect(await changedMails()).toHaveLength(1);
     });
 
     it('answers 400 with no hash to the older token once a new one is requested; the new one works', async () => {
@@ -1215,9 +1291,11 @@ describe('POST /auth/password-reset (ADR 0021)', () => {
         TOKEN_INVALID,
       );
       expect(argon2.derives).toBe(0);
+      expect(await changedMails()).toEqual([]);
       await resetConfirm({ token: newer, newPassword: NEW_PASSWORD }).expect(
         204,
       );
+      expect(await changedMails()).toHaveLength(1);
     });
 
     // Decision 7 gate: never issued by 1b; seeded to prove confirm never confirms an email.
@@ -1241,6 +1319,7 @@ describe('POST /auth/password-reset (ADR 0021)', () => {
 
         expect(argon2.derives).toBe(0);
         expect(await snapshot(userId)).toEqual(before);
+        expect(await changedMails()).toEqual([]);
       },
     );
 
@@ -1288,6 +1367,7 @@ describe('POST /auth/password-reset (ADR 0021)', () => {
         expect(await tokenCounter()).toBeNull();
         expect(argon2.derives).toBe(0);
         expect(await snapshot(userId)).toEqual(before);
+        expect(await changedMails()).toEqual([]);
         await resetCheck({ token }).expect(204);
       },
     );
@@ -1344,10 +1424,12 @@ describe('POST /auth/password-reset (ADR 0021)', () => {
       expect(refused.headers['cache-control']).toBe('no-store');
       await resetCheck({ token }).expect(429, TOKEN_LIMITED);
       expect(argon2.derives).toBe(0);
+      expect(await changedMails()).toEqual([]);
       await resetConfirm(
         { token, newPassword: NEW_PASSWORD },
         from(OTHER_IP),
       ).expect(204);
+      expect(await changedMails()).toHaveLength(1);
     });
   });
 
@@ -1369,7 +1451,7 @@ describe('POST /auth/password-reset (ADR 0021)', () => {
       ['confirm: the token read', 'confirm'],
       ['confirm: revokeAll, after the hash and the consume ran', 'revokeAll'],
     ] as const)(
-      'answers %s failing with the generic 503 envelope: nothing spent or changed, nothing echoed',
+      'answers %s failing with the generic 503 envelope: nothing spent, changed or mailed, nothing echoed',
       async (_, failing) => {
         const userId = await seedAccount(1);
         const token = await issuedToken();
@@ -1399,8 +1481,35 @@ describe('POST /auth/password-reset (ADR 0021)', () => {
         expect(response.text).not.toContain(token);
         expect(response.text).not.toContain(newPassword);
         expect(await snapshot(userId)).toEqual(before);
+        expect(await changedMails()).toEqual([]);
         await resetCheck({ token }).expect(204);
       },
     );
+
+    // Its own test, not a row above: here the change commits, so the opposite holds afterwards.
+    it('answers 503 when the COMMIT ran but its answer was lost: the password changed, no mail (ADR 0021 gate b, open)', async () => {
+      await seedAccount(1);
+      const token = await issuedToken();
+      vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+      const original = prisma.$transaction.bind(prisma);
+      vi.spyOn(prisma, '$transaction').mockImplementationOnce(
+        async (...args: Parameters<typeof original>) => {
+          await original(...args);
+          throw outage();
+        },
+      );
+      const newPassword = 'fake outage password 5';
+
+      const response = await resetConfirm({ token, newPassword });
+
+      expect(response.status).toBe(503);
+      expect(response.body).toEqual(SERVICE_UNAVAILABLE);
+      expect(await changedMails()).toEqual([]);
+      await request(app.getHttpServer())
+        .post('/auth/sign-in')
+        .set(WEB)
+        .send({ identifier: MEMBER1, password: newPassword })
+        .expect(200);
+    });
   });
 });

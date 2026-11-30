@@ -135,6 +135,16 @@ function contentOf(
           'If you did not ask for this, ignore this email: your password has not changed.',
         ],
       };
+    case 'password_changed':
+      return {
+        subject: 'Your OtakuLeague password was changed',
+        body: [
+          'The password of your OtakuLeague account was just changed with a reset link sent to this address. Every device was signed out.',
+          '',
+          'If this was you, sign in with your new password: there is nothing else to do.',
+          'If it was not you, someone else can read this mailbox: change your email password first, then ask for a new reset link from the sign-in page.',
+        ],
+      };
   }
 }
 
