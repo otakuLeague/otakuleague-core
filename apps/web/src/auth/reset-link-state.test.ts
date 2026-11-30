@@ -9,6 +9,7 @@ import type { ResetLinkFragment } from './reset-link-fragment';
 import {
   openResetLinkStateFrom,
   resetLinkStateOf,
+  type OpenResetLinkState,
   type ResetLinkState,
 } from './reset-link-state';
 
@@ -60,7 +61,7 @@ const DECIDING_CODES: readonly ApiErrorCode[] = [
 ];
 
 describe('openResetLinkStateFrom', () => {
-  it.each<[string, CheckCall, ResetLinkState]>([
+  it.each<[string, CheckCall, OpenResetLinkState]>([
     [
       'a 204',
       { kind: 'called', result: { ok: true, data: undefined } },
@@ -92,9 +93,13 @@ describe('openResetLinkStateFrom', () => {
     expect(JSON.stringify(answer)).not.toContain(TOKEN);
   });
 
-  // No `busy`: check hashes nothing, so AUTH_BUSY is off contract (and never retried).
+  // No `busy`: check hashes nothing, so AUTH_BUSY is off contract (and never retried). A deciding
+  // code at a status the route never sends decides nothing (security review M1).
   it.each<[string, CheckCall]>([
     ['AUTH_BUSY', apiError('AUTH_BUSY', 429, 1)],
+    ['AUTH_TOKEN_INVALID at 429', apiError('AUTH_TOKEN_INVALID', 429, 60)],
+    ['AUTH_TOKEN_INVALID at 503', apiError('AUTH_TOKEN_INVALID', 503)],
+    ['TOO_MANY_REQUESTS at 400', apiError('TOO_MANY_REQUESTS', 400, 60)],
     ['VALIDATION_FAILED', apiError('VALIDATION_FAILED', 400)],
     ['BAD_REQUEST', apiError('BAD_REQUEST', 400)],
     ['UNAUTHORIZED', apiError('UNAUTHORIZED', 401)],
@@ -126,7 +131,7 @@ describe('openResetLinkStateFrom', () => {
 
   // The client hook imports this module by value: a value import of `credential-call` would pull
   // the credential call (internal key, client IP) into the browser bundle.
-  it('imports only types', () => {
+  it('imports only types, and re-exports or loads nothing', () => {
     const source = readFileSync(
       path.join(__dirname, 'reset-link-state.ts'),
       'utf8',
@@ -142,6 +147,8 @@ describe('openResetLinkStateFrom', () => {
       'type ./credential-call',
       'type ./reset-link-fragment',
     ]);
+    expect(source).not.toMatch(/^\s*export\b[^;]*?\bfrom\s*['"]/m);
+    expect(source).not.toMatch(/\bimport\s*\(/);
   });
 });
 

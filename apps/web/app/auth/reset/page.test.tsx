@@ -133,6 +133,22 @@ describe('the reset link page (ADR 0021 Addendum 1j)', () => {
     expectTokenNowhere();
   });
 
+  it('shows the API 429 with its wait, the h1 focused, after 1 POST (J5)', async () => {
+    openLink(`#${tokenParam}=${TOKEN}`);
+    action.mockResolvedValue({ kind: 'rate_limited', retryAfterSeconds: 540 });
+    await settled(() => render(strictPage()));
+
+    expect(heading()).toBe('Too many requests');
+    expect(document.activeElement).toBe(
+      screen.getByRole('heading', { level: 1 }),
+    );
+    expect(
+      screen.getByText(/Open the link from your email again in 9 minutes\.$/),
+    ).toBeTruthy();
+    expect(counts()).toEqual([1, 1]);
+    expectTokenNowhere();
+  });
+
   it.each([
     ['no fragment', '', 'Reset your password'],
     ['a short token', `#${tokenParam}=short`, "This link doesn't work anymore"],
