@@ -1,17 +1,17 @@
 # Progress (handoff)
 Rewritten at the end of every session by `/ship` or `/wrap`. Max ~40 lines. Read this first; don't re-explore the repo.
-Updated: 2026-11-30 (OTA-140 slice 1k-a)
+Updated: 2026-11-30 (OTA-140 slice 1k-b)
 ## Current milestone
 W5 My List, after W4 Accounts (OTA-139, Done in Linear 2026-11-29). OTA-186 (local mail, Mailpit) Done in Linear: slice 1 merged as #163.
-Done: catalog list API (OTA-135, 177, 190), OTA-137 slice 1, OTA-136 Home slice 1, OTA-184 slice 1 (ADR 0017), OTA-189 A–C, OTA-139 slices 1a–1f-vii-b, OTA-186 slice 1 (#163), OTA-207 throttle (#135, #145, #146), OTA-212 design (#158), OTA-223 verify throttle (#157), OTA-224 (#159), OTA-220 (#160), OTA-209 (#161), OTA-140 slices 1a–1j-b2 (#164–#176), OTA-197, 199–204, earlier W3/W7 slices.
+Done: catalog list API (OTA-135, 177, 190), OTA-137 slice 1, OTA-136 Home slice 1, OTA-184 slice 1 (ADR 0017), OTA-189 A–C, OTA-139 slices 1a–1f-vii-b, OTA-186 slice 1 (#163), OTA-207 throttle (#135, #145, #146), OTA-212 design (#158), OTA-223 verify throttle (#157), OTA-224 (#159), OTA-220 (#160), OTA-209 (#161), OTA-140 slices 1a–1k-a (#164–#177), OTA-197, 199–204, earlier W3/W7 slices.
 ## Last session
-OTA-140 slice 1k-a (`feat/OTA-140-k-reset-confirm`, PR pending): reset form fingerprint (SHA-256 label, 8 hex, ADR 0021 Addendum 1k, L6) carried on the open action's `ready` state; helper split into a pure format module and a `node:crypto` module; 1k split into 1k-a/1k-b/1k-c. Details in `docs/progress/OTA-140.md`.
+OTA-140 slice 1k-b (`feat/OTA-140-kb-reset-confirm-core`, PR pending): confirm core, pure and inert: `ConfirmPasswordResetFormState` (11 kinds), `readConfirmPasswordResetFields` (exactly one fingerprint value), `confirmPasswordResetStateFrom` (status and code together; only a 4xx proves nothing changed), `clearedResetCookie`, `reset-confirm` report route, `PasswordResetConfirmRequest`. Details in `docs/progress/OTA-140.md`.
 ## In progress
-- OTA-140 gate a: Farouk's real-browser exit checks on a production build (Chrome/Firefox/Safari): address bar, session entry, first Sentry event, heap snapshot, navigation entry (W1), second pasted link, no-JS screen, "Link opened" after POST, `/auth/%72eset`, COOP header and `window.open` checks (1j-b2). Then 1k-b/1k-c, 1l–1n, gates (e), (f).
+- OTA-140 gate a: Farouk's real-browser exit checks on a production build (Chrome/Firefox/Safari): address bar, session entry, first Sentry event, heap snapshot, navigation entry (W1), second pasted link, no-JS screen, "Link opened" after POST, `/auth/%72eset`, COOP header and `window.open` checks (1j-b2). Then 1k-c, 1l–1n, gates (e), (f).
 - OTA-139 follow-up vii-c: typed email on `/auth/verify/expired` and check-email once the flash is gone. Beta checks: pre-hydration POST answers with the state and carries `Origin`; VoiceOver/NVDA read `sent`.
 - OTA-213 build (error pages, design in #158); OTA-226 Minors from OTA-223; OTA-205 (High): 205-b and 205-c; OTA-214 slice B on its branch; OTA-215 web slice waits on OTA-216.
 ## Next 3 tasks
-1. OTA-140 1k-b (confirm state union, form reader, mapper, cleared reset cookie, `reset-confirm` route; inert), then 1k-c (the action, security review; the token fingerprint is a hard gate), plus Farouk's real-browser exit checks.
+1. OTA-140 1k-c (`confirmPasswordResetAction`, security review; the token fingerprint is a hard gate; a no-body `isExpectedBody`), plus Farouk's real-browser exit checks.
 2. OTA-213 error pages build.
 3. OTA-226 Minors (or OTA-225 budget gate).
 Later: OTA-186 slice 2 `pnpm db:seed` (branch `chore/OTA-186-b-seed`); OTA-186 follow-ups: pin Mailpit digest, Dependabot docker-compose ecosystem, move API `WEB_PUBLIC_URL` rule into shared-types before production email links; OTA-205 205-b / 205-c; OTA-197 leftovers (Vercel firewall rule, forged `X-Forwarded-For` spoof check on a preview); OTA-136 slices 2–4; OTA-147 `/contact` (needs an email provider); OTA-207 beta gate after deploy; OTA-216 (needs-human, live AniList run, re-record OTA-215 fixtures); OTA-213 mascot name for Farouk; OTA-198 `claimsSlugs` gate; OTA-137 slice 2; OTA-182 slice 2b; OTA-194 (shared `currentSeason`). Launch gate: DPAs, OTA-180/181/179, contact mailbox, OTA-107.

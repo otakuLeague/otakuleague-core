@@ -319,6 +319,7 @@ export type {
   EmailVerificationResendResponse,
   MeResponse,
   PasswordResetCheckRequest,
+  PasswordResetConfirmRequest,
   SignInRequest,
   SignInResponse,
   SignUpPasswordRules,

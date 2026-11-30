@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
 import {
+  clearedResetCookie,
   clearedSessionCookie,
   clearedSignUpCookie,
   clearedVerifyCookie,
@@ -70,6 +71,13 @@ describe.each([
     expect(resetCookie(webPublicUrl)).toStrictEqual({
       name: `${prefix}ol_reset`,
       options: { ...options, maxAge: 600 },
+    });
+  });
+
+  it('clears the mailed reset token with the same name and attributes and Max-Age 0 (Secure on https)', () => {
+    expect(clearedResetCookie(webPublicUrl)).toStrictEqual({
+      name: `${prefix}ol_reset`,
+      options: { ...options, maxAge: 0 },
     });
   });
 

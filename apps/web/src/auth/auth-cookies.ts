@@ -133,6 +133,17 @@ export function resetCookie(
 }
 
 /**
+ * The mailed reset token with `Max-Age=0`, for the confirm action (1k-c) once the API answered for
+ * that token for good: changed or dead (ADR 0021 Addendum 1k, L5). Never `cookies().delete()`, for
+ * the reason `clearedSignUpCookie` gives.
+ */
+export function clearedResetCookie(
+  webPublicUrl: WebPublicUrl,
+): AuthCookie<'ol_reset'> {
+  return authCookie('ol_reset', 0, webPublicUrl);
+}
+
+/**
  * `ol_flash`: the address "Check your email" shows (at most 254 characters), and the one 1f-vii
  * resends to: that is why it keeps `__Host-`, so a sibling host cannot choose it.
  */

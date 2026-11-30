@@ -191,11 +191,19 @@ describe('reportAuthCallFault', () => {
       'invalid_response',
       5_000,
     );
+    vi.resetModules();
+    const confirmReporters = await import('./auth-reports');
+    confirmReporters.reportClientIpUnknown('reset-confirm', 5_000);
+    confirmReporters.reportAuthCallFault(
+      'reset-confirm',
+      'internal_key_refused',
+      5_000,
+    );
 
     const sent = mocks.captureMessage.mock.calls.map(
       ([, context]: unknown[]) => context,
     );
-    expect(sent).toHaveLength(11);
+    expect(sent).toHaveLength(13);
     expect(sent.slice(5)).toEqual([
       expect.objectContaining({ tags: { auth_route: 'email-confirm' } }),
       expect.objectContaining({
@@ -208,6 +216,13 @@ describe('reportAuthCallFault', () => {
       expect.objectContaining({ tags: { auth_route: 'reset-check' } }),
       expect.objectContaining({
         tags: { auth_route: 'reset-check', auth_fault: 'invalid_response' },
+      }),
+      expect.objectContaining({ tags: { auth_route: 'reset-confirm' } }),
+      expect.objectContaining({
+        tags: {
+          auth_route: 'reset-confirm',
+          auth_fault: 'internal_key_refused',
+        },
       }),
     ]);
     expect(

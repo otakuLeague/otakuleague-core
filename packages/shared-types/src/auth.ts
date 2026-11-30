@@ -122,6 +122,16 @@ export interface PasswordResetCheckRequest {
   readonly token: string;
 }
 
+/**
+ * POST /auth/password-reset/confirm body (ADR 0021 Decision 3, Addendum 1k): exactly these two
+ * keys, sent only by the web server. The answer is a bodiless 204 (no session), so there is no
+ * response type.
+ */
+export interface PasswordResetConfirmRequest extends PasswordResetCheckRequest {
+  /** As typed, at most `PASSWORD_RAW_MAX` UTF-16 units; the API applies sign-up's rules. */
+  readonly newPassword: string;
+}
+
 /** POST /auth/email-verification/confirm body (ADR 0020 Addendum 1e-ii). Sent only by the web server. */
 export interface EmailVerificationConfirmRequest {
   /** The emailed token, as the link carried it; at most 128 characters. */

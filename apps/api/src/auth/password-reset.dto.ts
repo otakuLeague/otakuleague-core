@@ -2,6 +2,7 @@ import { ApiProperty } from '@nestjs/swagger';
 import {
   IDENTIFIER_MAX,
   type PasswordResetCheckRequest,
+  type PasswordResetConfirmRequest,
   PASSWORD_MIN,
 } from '@otakuleague/shared-types';
 import { IsNotEmpty, IsString, MaxLength, Validate } from 'class-validator';
@@ -50,7 +51,10 @@ export class PasswordResetCheckDto implements PasswordResetCheckRequest {
  * VALIDATION_FAILED before any counter, read or hash: it spends nothing and says nothing about the
  * token. No message echoes either value.
  */
-export class PasswordResetConfirmDto extends PasswordResetCheckDto {
+export class PasswordResetConfirmDto
+  extends PasswordResetCheckDto
+  implements PasswordResetConfirmRequest
+{
   @ApiProperty({
     description: `The new password: ${PASSWORD_MIN} to ${PASSWORD_MAX} characters (code points after NFC), with a digit or symbol, and not on the common-password list in any letter case.`,
     format: 'password',

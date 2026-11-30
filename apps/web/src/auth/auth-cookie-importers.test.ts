@@ -45,6 +45,8 @@ const RESET_PAGE = 'app/auth/reset/page.tsx';
 const RESET_TOKEN_FINGERPRINT = 'src/auth/reset-token-fingerprint.ts';
 const RESET_TOKEN_FINGERPRINT_FORMAT =
   'src/auth/reset-token-fingerprint-format.ts';
+const CONFIRM_RESET_FORM_STATE =
+  'src/auth/confirm-password-reset-form-state.ts';
 
 const PINNED: Readonly<Record<string, readonly string[]>> = {
   signUpCookie: [DEFINITION, SIGN_UP_ACTION, VERIFY_EMAIL_LINK],
@@ -54,6 +56,8 @@ const PINNED: Readonly<Record<string, readonly string[]>> = {
   flashCookie: [DEFINITION, FLASH_EMAIL, SIGN_UP_ACTION],
   // A crafted link plants its own token here (ADR 0021 Addendum 1i, W1): 1k's fingerprint is the gate.
   resetCookie: [DEFINITION, OPEN_RESET_LINK_ACTION],
+  // Confirm's clear for `changed` and its own `dead` only (Addendum 1k, L5); 1k-c adds the action.
+  clearedResetCookie: [DEFINITION],
 };
 
 // The flash's reader is not an auth cookie helper (N42): it stays out of the 6-file count above.
@@ -63,7 +67,7 @@ const PINNED: Readonly<Record<string, readonly string[]>> = {
 // The fingerprint (Addendum 1k, L1) is made from a token only on the server, where the token is:
 // a form recomputing it from the reset cookie would rebind to another tab's link. Its maker needs
 // `node:crypto` (Next would bundle a polyfill into client code, not fail the build); the brand and
-// the parser live in a file that imports nothing.
+// the parser live in a file that imports nothing, and only confirm's form reader parses one.
 const PINNED_READERS: Readonly<Record<string, readonly string[]>> = {
   readFlashEmail: [FLASH_EMAIL, CHECK_EMAIL_LEDE, RESEND_ACTION],
   takeResetLinkFragment: [RESET_LINK_FRAGMENT, USE_RESET_LINK],
@@ -71,7 +75,10 @@ const PINNED_READERS: Readonly<Record<string, readonly string[]>> = {
   useResetLink: [USE_RESET_LINK, RESET_LINK],
   ResetLink: [RESET_PAGE, RESET_LINK],
   resetTokenFingerprintOf: [RESET_TOKEN_FINGERPRINT, OPEN_RESET_LINK_ACTION],
-  resetTokenFingerprintFrom: [RESET_TOKEN_FINGERPRINT_FORMAT],
+  resetTokenFingerprintFrom: [
+    RESET_TOKEN_FINGERPRINT_FORMAT,
+    CONFIRM_RESET_FORM_STATE,
+  ],
 };
 
 const filesNaming = (helper: string) =>
