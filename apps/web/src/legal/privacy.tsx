@@ -12,7 +12,7 @@ export const PRIVACY_POLICY: LegalDocument = {
   title: 'Privacy policy',
   description:
     'What OtakuLeague collects, why, who processes it, which cookies we set and how to use your rights.',
-  lastUpdated: '2026-11-29',
+  lastUpdated: '2026-11-30',
   summary: [
     'We collect what your account needs to work: email, username, your list and your XP. Nothing is sold, and there are no ads.',
     'Only essential cookies: one keeps you signed in, a few short ones carry sign-in steps. No cookie banner, because there is nothing to opt out of, except a trailer you choose to play, which comes from YouTube or Dailymotion under their own rules.',
@@ -173,7 +173,7 @@ export const PRIVACY_POLICY: LegalDocument = {
               ],
               [
                 <span key="n">
-                  <code>__Host-ol_verify</code>, <code>ol_reset</code>
+                  <code>__Host-ol_verify</code>, <code>__Host-ol_reset</code>
                 </span>,
                 'Hold the token of a confirmation or password-reset link once it is taken out of the address bar',
                 '10 minutes',
