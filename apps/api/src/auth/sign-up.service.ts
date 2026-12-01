@@ -10,6 +10,7 @@ import {
   type NormalisedIdentifier,
   normaliseIdentifier,
 } from './credential-rules';
+import { EmailBudget } from './email-budget';
 import { PasswordHasher } from './password-hasher';
 import { isReservedUsername } from './reserved-usernames';
 import {
@@ -66,19 +67,26 @@ const TAKEN = { kind: 'taken' } as const;
 const USERNAME_TAKEN = { kind: 'username_taken' } as const;
 const CLOSED = { kind: 'closed' } as const;
 const RESEND_ACCEPTED = { kind: 'accepted' } as const;
+/** The email budget refused the mail: the whole transaction rolled back (ADR 0020 Addendum OTA-225). */
+const OVER_BUDGET = { kind: 'over_budget' } as const;
 
-/** The pending account a resend found and locked: where the new token is mailed. */
-interface PendingAccount {
-  readonly userId: string;
-  /** As stored, for the mail. */
-  readonly username: string;
-}
+/** What a resend's transaction did: a new token for the pending account it locked, or nothing. */
+type Reissue =
+  | {
+      readonly kind: 'reissued';
+      readonly userId: string;
+      /** As stored, for the mail. */
+      readonly username: string;
+    }
+  | { readonly kind: 'not_pending' }
+  | typeof OVER_BUDGET;
 
 /** What the transaction did: a pending account to verify, a registered one left untouched, or nothing. */
 type Registration =
   | { readonly kind: 'pending'; readonly userId: string }
   | { readonly kind: 'registered' }
-  | typeof USERNAME_TAKEN;
+  | typeof USERNAME_TAKEN
+  | typeof OVER_BUDGET;
 
 /** Every value one submit writes, drawn before the transaction; times as ISO strings (OTA-200). */
 interface SignUpRecord {
@@ -89,12 +97,23 @@ interface SignUpRecord {
   readonly passwordHash: string;
   readonly tokenHash: Uint8Array<ArrayBuffer>;
   readonly bindingHash: Uint8Array<ArrayBuffer>;
+  /** The request's one instant; `now` is its ISO string. */
+  readonly instant: Date;
   readonly now: string;
   readonly expiresAt: string;
 }
 
 /** Thrown inside the transaction so Prisma rolls back the hold it claimed; caught right outside. */
 class UsernameTakenRollback extends Error {}
+
+/** Thrown inside the transaction when the email budget refuses: nothing it wrote is kept. */
+class OverBudgetRollback extends Error {}
+
+/** The budget's rollback, caught right outside its transaction; any other error propagates. */
+function overBudget(error: unknown): typeof OVER_BUDGET {
+  if (error instanceof OverBudgetRollback) return OVER_BUDGET;
+  throw error;
+}
 
 /** The cleanup's own predicate (removeExpiredPendingSignUps): unverified and past its deadline. */
 const stale = (now: string): Prisma.Sql =>
@@ -146,6 +165,7 @@ export class SignUpService {
     private readonly secrets: AuthSecrets,
     private readonly hasher: PasswordHasher,
     private readonly mails: AuthEmailDispatcher,
+    private readonly budget: EmailBudget,
     private readonly clock: Clock,
     private readonly random: Random,
   ) {}
@@ -181,21 +201,29 @@ export class SignUpService {
       passwordHash,
       tokenHash: hashAuthToken(token),
       bindingHash: hashAuthToken(bindingToken),
+      instant: now,
       ...at,
     });
-    if (registration.kind === 'username_taken') return USERNAME_TAKEN;
-    if (registration.kind === 'pending') {
-      this.mails.dispatch(
-        {
-          kind: 'email_verification',
-          to: email,
-          username: attempt.username,
-          token,
-        },
-        registration.userId,
-      );
-    } else {
-      this.mails.dispatch({ kind: 'sign_up_notice', to: email }, null);
+    switch (registration.kind) {
+      case 'username_taken':
+        return USERNAME_TAKEN;
+      case 'pending':
+        this.mails.dispatch(
+          {
+            kind: 'email_verification',
+            to: email,
+            username: attempt.username,
+            token,
+          },
+          registration.userId,
+        );
+        break;
+      case 'registered':
+        this.mails.dispatch({ kind: 'sign_up_notice', to: email }, null);
+        break;
+      case 'over_budget':
+        // Same answer, nothing sent: its fresh binding matches nothing stored.
+        break;
     }
     return { kind: 'accepted', bindingToken };
   }
@@ -206,8 +234,9 @@ export class SignUpService {
    * branch; then one transaction that locks the pending account by email and upserts its token.
    * Nothing moves: no column of `app_user` or of the hold is written, the token's deadline is the
    * account's own (copied in SQL) and its binding stays the one the last submit wrote. Any other
-   * address is `accepted` too and nothing is sent. No hash, no counter keyed by the email; logs
-   * nothing but a failed send (user id only). Database errors propagate (503).
+   * address is `accepted` too and nothing is sent. No hash; only the pending account's send spends
+   * the email budget (OTA-225), and a refused one is `accepted` with nothing sent. Logs nothing but
+   * a failed send (user id only) and a refusal (kind and scope). Database errors propagate (503).
    */
   async resendVerification(
     attempt: ResendVerificationAttempt,
@@ -226,25 +255,25 @@ export class SignUpService {
         retryAfterSeconds: decision.retryAfterSeconds,
       };
     }
-    const now = this.clock.now().toISOString();
+    const now = this.clock.now();
     const email = normaliseIdentifier(attempt.email);
     // Drawn whatever the address: the silent cases cost what the pending one costs, bar one upsert.
     const token = this.newToken();
-    const pending = await this.reissueVerificationToken(
+    const reissue = await this.reissueVerificationToken(
       email,
       hashAuthToken(token),
       now,
     );
-    if (pending !== null) {
+    if (reissue.kind === 'reissued') {
       // The read matched `email = <this value>`, so it is the stored address.
       this.mails.dispatch(
         {
           kind: 'email_verification',
           to: email,
-          username: pending.username,
+          username: reissue.username,
           token,
         },
-        pending.userId,
+        reissue.userId,
       );
     }
     return RESEND_ACCEPTED;
@@ -297,7 +326,8 @@ export class SignUpService {
   }
 
   /**
-   * Five statements, locks in the order hold, app_user, auth_token (ADR 0020). The hold upsert
+   * Five statements and the budget's two, locks in the order hold, app_user, budget (address,
+   * then global), auth_token (ADR 0020 and its Addendum OTA-225). The hold upsert
    * locks the hold row even when its WHERE fails, so a second sign-up of the username waits for
    * this commit, then claims nothing. Only sign-up writes `username_key`, always under that lock,
    * so the existence check cannot go stale before the upsert. A reserved key is refused here too,
@@ -332,6 +362,15 @@ export class SignUpService {
             pending_expires_at = EXCLUDED.pending_expires_at, updated_at = EXCLUDED.updated_at
           WHERE account.email_verified_at IS NULL AND account.pending_expires_at IS NOT NULL
           RETURNING id::text AS id`;
+          // The user upsert is the account lock; the budget goes after it and before the token. A
+          // refusal rolls back the user upsert too: an old token whose binding sat over this
+          // submit's password hash would let the first submitter's click activate it (H1).
+          const spend = await this.budget.spend(tx, {
+            kind: user === undefined ? 'sign_up_notice' : 'email_verification',
+            address: record.email,
+            now: record.instant,
+          });
+          if (spend.kind === 'refused') throw new OverBudgetRollback();
           if (user === undefined) return { kind: 'registered' };
           // One row per account and purpose: overwriting the hash cancels the older token, and
           // the binding is always the one of the submit that wrote the current password hash.
@@ -350,6 +389,7 @@ export class SignUpService {
         { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted },
       );
     } catch (error) {
+      if (error instanceof OverBudgetRollback) return OVER_BUDGET;
       if (
         error instanceof UsernameTakenRollback ||
         isUsernameKeyConflict(error)
@@ -366,15 +406,17 @@ export class SignUpService {
    * READ COMMITTED re-checks the WHERE on the new row version, so a member verified or deleted
    * meanwhile gets no token and no mail. The upsert never names `binding_hash`, so the binding
    * stays (NULL with no previous row: the password path only), and copies `pending_expires_at`
-   * inside SQL, so the token ends with the account and no timestamp is read back.
+   * inside SQL, so the token ends with the account and no timestamp is read back. The email
+   * budget is spent between the two; a refusal rolls back, so the last link mailed still works.
    */
   private async reissueVerificationToken(
     email: NormalisedIdentifier,
     tokenHash: Uint8Array<ArrayBuffer>,
-    now: string,
-  ): Promise<PendingAccount | null> {
-    return this.prisma.$transaction(
-      async (tx): Promise<PendingAccount | null> => {
+    instant: Date,
+  ): Promise<Reissue> {
+    const now = instant.toISOString();
+    const reissue = this.prisma.$transaction(
+      async (tx): Promise<Reissue> => {
         const [account] = await tx.$queryRaw<
           { id: string; username: string }[]
         >`
@@ -382,7 +424,13 @@ export class SignUpService {
         WHERE email = ${email} AND email_verified_at IS NULL
           AND pending_expires_at > ${now}::timestamptz
         FOR UPDATE`;
-        if (account === undefined) return null;
+        if (account === undefined) return { kind: 'not_pending' };
+        const spend = await this.budget.spend(tx, {
+          kind: 'email_verification',
+          address: email,
+          now: instant,
+        });
+        if (spend.kind === 'refused') throw new OverBudgetRollback();
         await tx.$executeRaw`
         INSERT INTO auth_token (token_hash, purpose, user_id, created_at, expires_at)
         SELECT ${tokenHash}::bytea, 'EMAIL_VERIFICATION'::auth_token_purpose, id,
@@ -390,10 +438,15 @@ export class SignUpService {
         FROM app_user WHERE id = ${account.id}::uuid
         ON CONFLICT (user_id, purpose) DO UPDATE SET token_hash = EXCLUDED.token_hash,
           created_at = EXCLUDED.created_at, expires_at = EXCLUDED.expires_at, used_at = NULL`;
-        return { userId: account.id, username: account.username };
+        return {
+          kind: 'reissued',
+          userId: account.id,
+          username: account.username,
+        };
       },
       // Explicit: the lock wait above relies on READ COMMITTED re-reading the row.
       { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted },
     );
+    return reissue.catch(overBudget);
   }
 }

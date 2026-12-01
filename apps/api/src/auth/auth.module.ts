@@ -15,6 +15,11 @@ import { AuthEmailDispatcher } from './auth-email-dispatcher';
 import { AuthRateLimiter } from './auth-rate-limiter';
 import { AuthSecrets, EnvironmentAuthSecrets } from './auth-secrets';
 import { CredentialGuard } from './credential.guard';
+import {
+  EmailBudget,
+  EmailBudgetAlerts,
+  SentryEmailBudgetAlerts,
+} from './email-budget';
 import { EmailSender, emailSenderFor } from './email-sender';
 import { EmailVerificationController } from './email-verification.controller';
 import { EmailVerificationService } from './email-verification.service';
@@ -54,6 +59,8 @@ import { UsernameAvailabilityController } from './username-availability.controll
     EmailVerificationService,
     PasswordResetService,
     AuthEmailDispatcher,
+    EmailBudget,
+    { provide: EmailBudgetAlerts, useClass: SentryEmailBudgetAlerts },
     {
       provide: EmailSender,
       inject: [ConfigService, Clock, Random],
