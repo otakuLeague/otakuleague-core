@@ -1,9 +1,19 @@
-/** The web's own origin (ADR 0015): names the session cookie, later checks `next` and `Origin`. */
-export interface WebPublicUrl {
-  /** Scheme, host and port only, no trailing slash: `https://beta.otakuleague.com`. */
-  readonly origin: string;
-  readonly isHttps: boolean;
+/**
+ * The web's own origin (ADR 0015): names the session cookie, checks `next` and `Origin`, and is the
+ * proxy's absolute `Location`. Only `parseWebPublicUrl` makes one (the class is not exported; tests
+ * call it too), so a request's `Host` or `X-Forwarded-Host` can never be passed off as it (OTA-226).
+ * The private member is nominal: a hand-built object or a spread copy (`{ ...url, origin }`) lacks
+ * it. Declared only, so it exists in no value (`toEqual` and a spread see `origin` and `isHttps`).
+ */
+class ParsedWebPublicUrl {
+  declare private readonly parsed: true;
+  constructor(
+    /** Scheme, host and port only, no trailing slash: `https://beta.otakuleague.com`. */
+    readonly origin: string,
+    readonly isHttps: boolean,
+  ) {}
 }
+export type WebPublicUrl = ParsedWebPublicUrl;
 
 const WEB_PUBLIC_URL_HINT =
   "Set it to the web's own origin with no path, query, fragment or credentials: https://<host>, or http only for localhost, 127.0.0.1 or [::1] (e.g. WEB_PUBLIC_URL=http://localhost:3000).";
@@ -33,6 +43,23 @@ export function readWebPublicUrl(
   return webPublicUrl;
 }
 
+/**
+ * `readWebPublicUrl`, or nothing when it would throw (missing or invalid), for the proxy's email
+ * link guard: the link handler then makes 0 calls, so the guard passes uncounted. It never reads
+ * `VERCEL_ENV`: a preview passes uncounted only because Preview sets no `WEB_PUBLIC_URL`
+ * (docs/deploy-vercel.md); were one set there, a preview would be counted, harmlessly (the handler
+ * answers it `/auth` with 0 calls).
+ */
+export function readOptionalWebPublicUrl(
+  env: Readonly<Record<string, string | undefined>>,
+): WebPublicUrl | undefined {
+  try {
+    return readWebPublicUrl(env);
+  } catch {
+    return undefined;
+  }
+}
+
 /** Throws one message that names the variable and never echoes the value. */
 export function parseWebPublicUrl(rawValue: string | undefined): WebPublicUrl {
   const raw = rawValue?.trim();
@@ -55,7 +82,7 @@ export function parseWebPublicUrl(rawValue: string | undefined): WebPublicUrl {
   ) {
     throw new Error(INVALID_MESSAGE);
   }
-  return { origin: url.origin, isHttps };
+  return new ParsedWebPublicUrl(url.origin, isHttps);
 }
 
 /**

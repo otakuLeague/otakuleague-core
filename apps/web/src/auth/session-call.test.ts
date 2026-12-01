@@ -2,6 +2,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { FetchFunction } from '../api/client';
 import type { SessionToken } from '../api/session-token';
+import { parseWebPublicUrl } from './web-public-url';
 
 // No `headers` export: sessionCall must never read the request (no client IP).
 const jar = vi.hoisted(() => new Map<string, string>());
@@ -154,8 +155,8 @@ describe('hasSessionCookie', () => {
 });
 
 describe('readSessionToken', () => {
-  const HTTPS = { origin: 'https://beta.otakuleague.com', isHttps: true };
-  const HTTP = { origin: 'http://localhost:3000', isHttps: false };
+  const HTTPS = parseWebPublicUrl('https://beta.otakuleague.com');
+  const HTTP = parseWebPublicUrl('http://localhost:3000');
   const HOST = '__Host-ol_session';
 
   it.each([

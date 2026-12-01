@@ -1,9 +1,11 @@
 // @vitest-environment node
-import { describe, expect, it } from 'vitest';
+import { assertType, describe, expect, it } from 'vitest';
 import {
   isSameOrigin,
   parseWebPublicUrl,
+  readOptionalWebPublicUrl,
   readWebPublicUrl,
+  type WebPublicUrl,
 } from './web-public-url';
 
 describe('parseWebPublicUrl', () => {
@@ -89,6 +91,46 @@ describe('readWebPublicUrl', () => {
         WEB_PUBLIC_URL: 'https://beta.otakuleague.com/',
       }),
     ).toEqual({ origin: 'https://beta.otakuleague.com', isHttps: true });
+  });
+});
+
+describe('readOptionalWebPublicUrl', () => {
+  it.each<[string, Record<string, string>, string | undefined]>([
+    ['missing', {}, undefined],
+    ['empty', { WEB_PUBLIC_URL: '' }, undefined],
+    ['with a path', { WEB_PUBLIC_URL: 'https://otakuleague.com/x' }, undefined],
+    [
+      'http off loopback',
+      { WEB_PUBLIC_URL: 'http://otakuleague.com' },
+      undefined,
+    ],
+    [
+      'loopback http on Vercel',
+      { VERCEL: '1', WEB_PUBLIC_URL: 'http://localhost:3000' },
+      undefined,
+    ],
+    [
+      'https',
+      { WEB_PUBLIC_URL: 'https://otakuleague.com/' },
+      'https://otakuleague.com',
+    ],
+    [
+      'loopback http',
+      { WEB_PUBLIC_URL: 'http://127.0.0.1:3000' },
+      'http://127.0.0.1:3000',
+    ],
+  ])('reads %s as %s', (_label, env, origin) => {
+    expect(readOptionalWebPublicUrl(env)?.origin).toBe(origin);
+  });
+});
+
+describe('the WebPublicUrl brand (OTA-226)', () => {
+  it('is made only by parsing: a hand-built origin or a spread copy is not one', () => {
+    const parsed = parseWebPublicUrl('https://beta.otakuleague.com');
+    // @ts-expect-error a plain object lacks the private field: no request's Host stands in for it
+    assertType<WebPublicUrl>({ origin: 'https://evil.example', isHttps: true });
+    // @ts-expect-error a spread copies the fields, never the private field
+    assertType<WebPublicUrl>({ ...parsed, origin: 'https://evil.example' });
   });
 });
 
