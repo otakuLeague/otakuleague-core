@@ -3,12 +3,16 @@ import { BIO_MAX, isUserProfile } from '@otakuleague/shared-types';
 import request from 'supertest';
 import type { App } from 'supertest/types';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { InternalKeySettings } from '../common/internal-key.guard';
 import { PrismaService } from '../prisma/prisma.service';
 import { createTestApp, FixedClock } from '../testing/test-app';
 import { truncateAllTables } from '../testing/test-database';
 
 const NOW = new Date('2026-12-01T12:00:00.000Z');
 const JOINED = new Date('2026-11-30T23:30:00.000Z');
+// An obvious fake of a valid shape: a key of 64 characters.
+const FAKE_KEY = 'fake-internal-api-key-'.padEnd(64, '0');
+const HUE_ID = '0000010e-0000-4000-8000-0000000000a1';
 const SECTION = { state: 'not_available' };
 const NOT_FOUND = {
   error: { code: 'PROFILE_NOT_FOUND', message: 'No member has this username.' },
@@ -49,10 +53,22 @@ describe('GET /users/:username/profile', () => {
   let prisma: PrismaService;
 
   const profile = (username: string) =>
-    request(app.getHttpServer()).get(`/users/${username}/profile`);
+    request(app.getHttpServer())
+      .get(`/users/${username}/profile`)
+      .set('X-Internal-Api-Key', FAKE_KEY);
 
   beforeAll(async () => {
-    app = await createTestApp({ clock: new FixedClock(NOW) });
+    app = await createTestApp({
+      clock: new FixedClock(NOW),
+      overrides: [
+        {
+          provide: InternalKeySettings,
+          useValue: {
+            get: () => ({ kind: 'enforced', acceptedKeys: [FAKE_KEY] }),
+          },
+        },
+      ],
+    });
     prisma = app.get(PrismaService);
   });
 
@@ -66,7 +82,7 @@ describe('GET /users/:username/profile', () => {
 
   it('answers a verified public profile, in any letter case', async () => {
     await seed(prisma, {
-      id: '00000000-0000-4000-8000-0000000000a1',
+      id: HUE_ID,
       username: 'Frieren',
       visibility: 'PUBLIC',
       bio: 'Mage.',
@@ -79,7 +95,7 @@ describe('GET /users/:username/profile', () => {
       expect(response.body).toEqual({
         visibility: 'public',
         username: 'Frieren',
-        avatar: { kind: 'initials', hue: expect.any(Number) as number },
+        avatar: { kind: 'initials', hue: 0x10e % 360 },
         joinedOn: '2026-11-30',
         xp: SECTION,
         seasonRank: SECTION,
@@ -157,6 +173,11 @@ describe('GET /users/:username/profile', () => {
       visibility: 'PUBLIC',
     });
     await seed(prisma, {
+      id: '00000000-0000-4000-8000-0000000000a3',
+      username: 'admin',
+      visibility: 'PUBLIC',
+    });
+    await seed(prisma, {
       id: '00000000-0000-4000-8000-0000000000a2',
       username: 'Pending',
       verified: false,
@@ -181,7 +202,7 @@ describe('GET /users/:username/profile', () => {
     }
   });
 
-  it('lets the database refuse a bio of 301 code points or an empty bio, and keep 300', async () => {
+  it('lets the database refuse a bio of 301 code points, an empty or a whitespace-only bio, and keep 300', async () => {
     await seed(prisma, {
       id: '00000000-0000-4000-8000-0000000000a1',
       username: 'Frieren',
@@ -193,7 +214,41 @@ describe('GET /users/:username/profile', () => {
       });
 
     await expect(setBio('\u{1F600}'.repeat(BIO_MAX))).resolves.toBeDefined();
-    await expect(setBio('\u{1F600}'.repeat(BIO_MAX + 1))).rejects.toThrow();
-    await expect(setBio('')).rejects.toThrow();
+    for (const bio of ['\u{1F600}'.repeat(BIO_MAX + 1), '', '   ', '\n\t ']) {
+      await expect(setBio(bio)).rejects.toThrow('app_user_bio_length_check');
+    }
+  });
+
+  it('refuses a caller without the key, and an API with no key configured', async () => {
+    await seed(prisma, {
+      id: '00000000-0000-4000-8000-0000000000a1',
+      username: 'Frieren',
+      visibility: 'PUBLIC',
+    });
+
+    await request(app.getHttpServer())
+      .get('/users/Frieren/profile')
+      .expect(403);
+
+    const open = await createTestApp({
+      clock: new FixedClock(NOW),
+      overrides: [
+        {
+          provide: InternalKeySettings,
+          useValue: { get: () => ({ kind: 'open' }) },
+        },
+      ],
+    });
+    try {
+      const response = await request(open.getHttpServer())
+        .get('/users/Frieren/profile')
+        .expect(403);
+
+      expect(response.body).toMatchObject({
+        error: { code: 'INTERNAL_KEY_REQUIRED' },
+      });
+    } finally {
+      await open.close();
+    }
   });
 });

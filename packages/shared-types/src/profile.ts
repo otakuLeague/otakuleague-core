@@ -28,11 +28,11 @@ export interface ProfileHeader {
 }
 
 export interface PrivateUserProfile extends ProfileHeader {
-  readonly visibility: 'private';
+  readonly visibility: Extract<ProfileVisibility, 'private'>;
 }
 
 export interface PublicUserProfile extends ProfileHeader {
-  readonly visibility: 'public';
+  readonly visibility: Extract<ProfileVisibility, 'public'>;
   readonly bio: string | null;
   readonly stats: NotYetAvailable;
   readonly favourites: NotYetAvailable;
@@ -46,9 +46,9 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-/** Any section object with a string `state`: an unknown state is read as not available (OTA-183). */
+/** Strict until slice 4 adds the `ready` variant to the type and this guard together (ADR 0024). */
 function isSection(value: unknown): boolean {
-  return isRecord(value) && typeof value.state === 'string';
+  return isRecord(value) && value.state === 'not_available';
 }
 
 function isAvatar(value: unknown): boolean {

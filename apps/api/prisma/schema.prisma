@@ -243,15 +243,16 @@ model AnimeFranchiseOverride {
   @@map("anime_franchise_override")
 }
 
-// --- Accounts (OTA-139, ADR 0015) -----------------------------------------------------------
-// CHECK constraints (migration auth_sessions): email in lower case, token_hash of 32 bytes.
-
 enum ProfileVisibility {
   PUBLIC
   PRIVATE
 
   @@map("profile_visibility")
 }
+
+// --- Accounts (OTA-139, ADR 0015) -----------------------------------------------------------
+// CHECK constraints (migration auth_sessions): email in lower case, token_hash of 32 bytes;
+// (migration user_profile): bio of 1 to 300 code points, not only whitespace.
 
 model User {
   id                  String              @id @db.Uuid

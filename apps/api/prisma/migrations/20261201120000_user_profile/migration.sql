@@ -5,8 +5,10 @@ SET lock_timeout = '5s';
 CREATE TYPE "profile_visibility" AS ENUM ('PUBLIC', 'PRIVATE');
 
 -- AlterTable
-ALTER TABLE "app_user" ADD COLUMN "bio" TEXT,
-ADD COLUMN "profile_visibility" "profile_visibility" NOT NULL DEFAULT 'PRIVATE';
+ALTER TABLE "app_user" ADD COLUMN     "bio" TEXT,
+ADD COLUMN      "profile_visibility" "profile_visibility" NOT NULL DEFAULT 'PRIVATE';
 
 -- Not modelled by Prisma (ADR 0024): the API validates too; the database is the last line.
-ALTER TABLE "app_user" ADD CONSTRAINT "app_user_bio_length_check" CHECK (char_length("bio") BETWEEN 1 AND 300);
+ALTER TABLE "app_user" ADD CONSTRAINT "app_user_bio_length_check" CHECK (char_length("bio") BETWEEN 1 AND 300 AND "bio" ~ '\S');
+
+RESET lock_timeout;

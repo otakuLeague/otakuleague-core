@@ -1,6 +1,7 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
 import type { UserProfile } from '@otakuleague/shared-types';
 import { normaliseIdentifier } from '../auth/credential-rules';
+import { isReservedUsername } from '../auth/reserved-usernames';
 import { ApiException } from '../common/api.exception';
 import { PrismaService } from '../prisma/prisma.service';
 import { toUserProfile } from './profile.mapping';
@@ -18,8 +19,10 @@ export class ProfileService {
   constructor(private readonly prisma: PrismaService) {}
 
   async profileOf(username: string): Promise<UserProfile> {
+    const usernameKey = normaliseIdentifier(username);
+    if (isReservedUsername(usernameKey)) throw profileNotFound();
     const row = await this.prisma.user.findUnique({
-      where: { usernameKey: normaliseIdentifier(username) },
+      where: { usernameKey },
       select: {
         id: true,
         username: true,

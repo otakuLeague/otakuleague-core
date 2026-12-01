@@ -593,10 +593,10 @@ void describe('isUserProfile', () => {
     assert.equal(isUserProfile({ ...isPublic, bio: 'Hello\nthere' }), true);
   });
 
-  void it('reads an unknown section state as a section, so a later slice stays additive', () => {
+  void it('refuses a section state the type does not declare, until slice 4 adds it', () => {
     assert.equal(
       isUserProfile({ ...isPublic, stats: { state: 'ready', total: 3 } }),
-      true,
+      false,
     );
   });
 

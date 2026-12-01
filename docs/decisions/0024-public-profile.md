@@ -15,7 +15,7 @@ Non-functional:
 2. **Latency:** API p95 under 50 ms in slice 1 (one lookup on the unique `username_key` index), under 150 ms after slice 4's aggregates for a 2,000-entry list.
 3. **Freshness:** a visibility change, rename or bio edit reaches visitors immediately via tag revalidation, at worst after 60 s (the web's `revalidate`).
 4. **Load (assumption):** 10k members and 100 profile views a minute at launch; one Postgres serves this with no cache layer.
-5. **Migration:** additive only (1 enum, 2 columns, 1 CHECK); `NOT NULL DEFAULT` is metadata-only in Postgres 18, so no table rewrite and no backfill.
+5. **Migration:** additive only (1 enum, 2 columns, 1 CHECK: 1 to 300 code points and not whitespace-only); `NOT NULL DEFAULT` is metadata-only in Postgres 18, so no table rewrite and no backfill.
 
 **Consistency vs availability:** availability. A profile seen 60 s stale harms nobody, except a Public → Private flip, which is bounded by requirement 3.
 
@@ -30,7 +30,7 @@ Non-functional:
 **Core entities:** `User` (+ `bio`, `profileVisibility`), `UserProfile` (read model), later `WatchlistEntry`, `WatchlistActivity`, `XpAccount`.
 
 **Fields on `app_user`:**
-- `bio TEXT NULL`, CHECK `char_length(bio) BETWEEN 1 AND 300` (code points, parity 300). Plain text, NFC, line breaks kept; the slice 3 write trims, refuses control characters other than `\n`, and stores an empty bio as NULL.
+- `bio TEXT NULL`, CHECK `char_length(bio) BETWEEN 1 AND 300 AND bio ~ '\S'` (code points, parity 300; no whitespace-only bio). Plain text, NFC, line breaks kept; the slice 3 write trims, refuses control characters other than `\n` and invisible format characters (U+200B-U+200F, U+202A-U+202E, U+2060-U+2064, U+2066-U+2069, U+FEFF), and stores an empty bio as NULL.
 - `profile_visibility` enum `PUBLIC | PRIVATE`, `NOT NULL DEFAULT 'PRIVATE'`.
 - **No avatar or banner column in v1 of this ticket.** The avatar is initials (first two characters, uppercased) on a gradient whose hue the API derives from the user id (`avatarHue`, 0-359), so it survives a rename and the id is never published. No banner (striped surface). Uploads need object storage, presigned URLs, image licensing and abuse handling: their own ADR and ticket (PARITY marks uploads v1, so that ticket blocks launch, not this one). Preset avatars were rejected: art to source and license, for little gain.
 - Birthday is out of scope: not in OTA-145's criteria, and it is extra personal data that belongs with the 18+ settings work.
@@ -46,16 +46,16 @@ Non-functional:
 
 Sub-routes (`/favourites`, `/achievements`) of a private profile answer 200 with `{ visibility: 'private' }` and no items (design), never 404.
 
-**API (slice 1):** `GET /users/:username/profile`, viewer-independent, no session read, behind the global `InternalKeyGuard` only (preview key allowed: it is a GET with no side effect).
+**API (slice 1):** `GET /users/:username/profile`, viewer-independent, no session read, behind the global `InternalKeyGuard` (preview key allowed: it is a GET with no side effect); an `open` caller (no key configured) is refused 403 `INTERNAL_KEY_REQUIRED`, like `SessionGuard` does.
 - `:username` must match `USERNAME_PATTERN`, else 400 `VALIDATION_FAILED`. Lookup by `usernameKey = normaliseIdentifier(username)`, so any letter case answers, with `username` as stored (the web may redirect to that spelling).
 - 404 `{ error: { code: "PROFILE_NOT_FOUND", message: "No member has this username." } }` for unknown, reserved, unverified and pending users alike (`email_verified_at IS NULL` is not found).
 - Response `UserProfile` (`packages/shared-types/src/profile.ts`, with `isUserProfile`), discriminated on `visibility`:
   - shared header: `username`, `avatar: { kind: 'initials', hue }`, `joinedOn` (`YYYY-MM-DD`, UTC day of `createdAt`), `xp`, `seasonRank`;
   - `{ visibility: 'private' }` + header, nothing else;
   - `{ visibility: 'public' }` + header + `bio: string | null`, `stats`, `favourites`, `recentActivity`.
-- **Not yet available is explicit, never a fake zero:** `xp`, `seasonRank`, `stats`, `favourites` and `recentActivity` are `{ state: 'not_available' }` until their slice adds `{ state: 'ready', ... }` (additive, OTA-183: the web ships the new variant's handling first, and its guard treats an unknown `state` as not available). Zero is real only once the source exists (no `xp_account` row then means 0 XP).
+- **Not yet available is explicit, never a fake zero:** `xp`, `seasonRank`, `stats`, `favourites` and `recentActivity` are `{ state: 'not_available' }` until their slice adds `{ state: 'ready', ... }` (additive, OTA-183: the web ships the new variant's handling first, and its guard stays strict, accepting only `not_available`, until slice 4 adds `ready` to type and guard together). Zero is real only once the source exists (no `xp_account` row then means 0 XP).
 
-**Caching and limits.** The API sends no `Cache-Control`, like the anime GETs; the web fetches with `next: { revalidate: 60, tags: ['profile:<usernameKey>'] }`, and slice 3's PATCH revalidates the tag of the new and the old key (rename, visibility, bio). No per-visitor limit in slice 1: it is one indexed read like `GET /anime/slugs/:slug/resolve`, which has none, and private-by-default leaves little to scrape. Slice 4 adds `ProfileReadLimits` on `VisitorBuckets` (copy `SearchLimits`, swept by `VisitorSweepScheduler`, 429 `PROFILE_VISITOR_LIMIT_REACHED`) before shipping the aggregate queries.
+**Caching and limits.** The API sends no `Cache-Control`, like the anime GETs; the web fetches with `next: { revalidate: 60, tags: ['profile:<usernameKey>'] }`, and slice 3's PATCH revalidates the tag of the new and the old key (rename, visibility, bio). No per-visitor limit in slice 1: it is one indexed read like `GET /anime/slugs/:slug/resolve`, which has none, and private-by-default leaves little to scrape. `ProfileReadLimits` on `VisitorBuckets` (copy `SearchLimits`, swept by `VisitorSweepScheduler`, 429 `PROFILE_VISITOR_LIMIT_REACHED`, token taken before the DB read) must ship before slice 2 (the first slice a browser can reach it); slice 4 only tunes it for the aggregate queries.
 
 **Data flow (slice 2 onward):**
 
@@ -71,7 +71,7 @@ flowchart LR
 **Slices:**
 1. Migration + read API (`GET /users/:username/profile`, all sections `not_available`).
 2. Web `/u/[username]` (Overview, 404 page, private panel, tab routes with empty states, `/profile` redirect). Until slice 3, every profile renders private (default, nothing to edit): acceptable pre-launch.
-3. Edit dialog + `GET /me/profile` + `PATCH /me/profile` (bio, visibility, username via ADR 0015 availability; a rename calls `isReservedUsername` and holds the old name like sign-up does) + tag revalidation.
+3. Edit dialog + `GET /me/profile` + `PATCH /me/profile` (bio, visibility, username via ADR 0015 availability; bio is rendered as plain text in `<bdi>`, never auto-linked; a rename calls `isReservedUsername` and holds the old name like sign-up does) + tag revalidation.
 4. After ADR 0022 slice 1b and ADR 0023 slice 2: `stats` (one aggregate query), `favourites` (6 on Overview; cursor list max 50 on `/favourites`), `recentActivity` (last 5 status changes, subject to ADR 0022's retention rule), `xp`, `seasonRank`, list link, `ProfileReadLimits`.
 5. Link preview image per profile (Next `opengraph-image`, header fields only, so a private profile's image leaks nothing).
 
@@ -86,6 +86,7 @@ flowchart LR
 
 1. Private by default (this ADR) vs Public (design, parity); and the default for old-site imports.
 2. Avatar and banner uploads: storage choice and ticket (launch blocker per PARITY).
+3. `joinedOn` stays in the private header (the ticket says visitors of a private profile see the join date); drop it from the private answer if that is too much.
 
 ## Learnings
 
