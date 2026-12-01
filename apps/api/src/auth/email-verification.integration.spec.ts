@@ -34,6 +34,9 @@ import { type AuthEmail, EmailSender } from './email-sender';
 import { AuthCleanupService } from './auth-cleanup.service';
 import { AuthEmailDispatcher } from './auth-email-dispatcher';
 import { AuthRateLimiter } from './auth-rate-limiter';
+import { AuthSecrets } from './auth-secrets';
+import { normaliseIdentifier } from './credential-rules';
+import { emailBudgetCounters } from './email-budget-rules';
 import {
   AUTH_TOKEN_INVALID_MESSAGE,
   CONFIRM_LIMITED_MESSAGE,
@@ -333,8 +336,8 @@ describe('POST /auth/email-verification', () => {
         where: { tokenHash: hashAuthToken(pending.token) },
       }),
     ).toMatchObject({ usedAt: NOW });
-    // The sign-up counter and the confirm per-IP counter; no password counter on this path.
-    expect(await prisma.authRateLimit.count()).toBe(2);
+    // Sign-up's, confirm's per-IP and the budget's two; no password counter on this path.
+    expect(await prisma.authRateLimit.count()).toBe(4);
     const session = body.outcome === 'verified' ? body.session : null;
     const me = await request(app.getHttpServer())
       .get('/me')
@@ -364,8 +367,8 @@ describe('POST /auth/email-verification', () => {
       expect(
         await prisma.user.findUniqueOrThrow({ where: { id: pending.userId } }),
       ).toMatchObject({ emailVerifiedAt: NOW, pendingExpiresAt: null });
-      // Sign-up, confirm per IP, and the account's password counter.
-      expect(await prisma.authRateLimit.count()).toBe(3);
+      // Sign-up, confirm per IP, the account's password counter and the budget's two.
+      expect(await prisma.authRateLimit.count()).toBe(5);
       await request(app.getHttpServer())
         .post('/auth/sign-in')
         .set(WEB)
@@ -393,8 +396,8 @@ describe('POST /auth/email-verification', () => {
 
     expect(argon2.derives).toBe(derives);
     await expectUntouched(frieren);
-    // Two sign-ups and the confirm per-IP counter: no password counter without a password.
-    expect(await prisma.authRateLimit.count()).toBe(3);
+    // Sign-up and confirm per IP, two addresses and the sign-up pool: no password counter.
+    expect(await prisma.authRateLimit.count()).toBe(6);
     await confirm({
       token: frieren.token,
       bindingToken: frieren.bindingToken,
@@ -1039,8 +1042,8 @@ describe('POST /auth/email-verification', () => {
         usedAt: null,
       });
       expect(argon2.derives).toBe(derives);
-      // Sign-up's and resend's per-IP counters; none keyed by the email.
-      expect(await prisma.authRateLimit.count()).toBe(2);
+      // Sign-up's and resend's per-IP counters, and the budget's address and pool (OTA-225).
+      expect(await prisma.authRateLimit.count()).toBe(4);
 
       // The older link is dead (a replay); the new one still confirms in one click.
       await confirm({
@@ -1084,7 +1087,8 @@ describe('POST /auth/email-verification', () => {
           usedAt: null,
         },
       ]);
-      expect(await prisma.authRateLimit.count()).toBe(1);
+      // Resend's per-IP counter and the budget's address and pool.
+      expect(await prisma.authRateLimit.count()).toBe(3);
     });
 
     it('matches an address typed with spaces and capitals, and mails the stored one', async () => {
@@ -1227,9 +1231,13 @@ describe('POST /auth/email-verification', () => {
     });
 
     it('refuses the 11th resend from one IP in an hour, whatever the address (brute force); another IP still gets 202', async () => {
-      await seedAccount(1, { pendingExpiresAt: at(DAY) });
+      // Three accounts in turn, so the address budget (5 mails, OTA-225) never stops a mail.
+      for (const n of [1, 2, 3])
+        await seedAccount(n, { pendingExpiresAt: at(DAY) });
       for (let attempt = 0; attempt < 10; attempt += 1) {
-        await resend({ email: 'member1@example.test' }).expect(202);
+        await resend({
+          email: `member${(attempt % 3) + 1}@example.test`,
+        }).expect(202);
       }
 
       const refused = await resend({ email: 'member1@example.test' }).expect(
@@ -1249,15 +1257,21 @@ describe('POST /auth/email-verification', () => {
       expect(otherAddress.body).toEqual(RESEND_LIMITED);
       // 10 from the first IP and 1 from the other: the refused ones mailed nothing.
       expect(await verificationMails()).toHaveLength(11);
-      expect(await prisma.authRateLimit.count()).toBe(2);
+      // Two per-IP counters, three addresses and the sign-up pool.
+      expect(await prisma.authRateLimit.count()).toBe(6);
     });
 
     it('caps one IPv6 /48 at 30 resends an hour, counted after its /64s: a refused /64 never spends the site (ADR 0020 Addendum OTA-224); another /48 and an IPv4 still get 202', async () => {
       // Four /64s of one /48 and a /64 of the next /48, in the documentation range (RFC 3849).
       const site64 = (n: number): string => `2001:db8:aa:${n}::7`;
+      // Seven accounts in turn, so the address budget (5 mails, OTA-225) never stops a mail.
+      let calls = 0;
+      const nextEmail = () => `member${(calls++ % 7) + 1}@example.test`;
       const resendFrom = (n: number) =>
-        resend({ email: 'member1@example.test' }, from(site64(n)));
-      await seedAccount(1, { pendingExpiresAt: at(DAY) });
+        resend({ email: nextEmail() }, from(site64(n)));
+      for (let n = 1; n <= 7; n += 1) {
+        await seedAccount(n, { pendingExpiresAt: at(DAY) });
+      }
       for (let attempt = 0; attempt < 10; attempt += 1) {
         await resendFrom(1).expect(202, {});
       }
@@ -1277,19 +1291,17 @@ describe('POST /auth/email-verification', () => {
       expect(refusedAt48.headers['retry-after']).toBe('3600');
       expect(refusedAt48.headers['cache-control']).toBe('no-store');
       expect(await verificationMails()).toHaveLength(30);
-      // Four /64 counters and one counter for the whole site (/64 1's 11th wrote no new row).
-      expect(await prisma.authRateLimit.count()).toBe(5);
+      // Four /64 counters, one for the whole site (/64 1's 11th wrote no new row), seven
+      // addresses and the sign-up pool.
+      expect(await prisma.authRateLimit.count()).toBe(13);
 
-      await resend(
-        { email: 'member1@example.test' },
-        from('2001:db8:ab:1::7'),
-      ).expect(202, {});
-      await resend({ email: 'member1@example.test' }, from(OTHER_IP)).expect(
+      await resend({ email: nextEmail() }, from('2001:db8:ab:1::7')).expect(
         202,
         {},
       );
+      await resend({ email: nextEmail() }, from(OTHER_IP)).expect(202, {});
       expect(await verificationMails()).toHaveLength(32);
-      expect(await prisma.authRateLimit.count()).toBe(8);
+      expect(await prisma.authRateLimit.count()).toBe(16);
     });
 
     it('answers 403 SIGN_UP_CLOSED while no email can be sent, before any counter or write', async () => {
@@ -1651,6 +1663,157 @@ describe('POST /auth/email-verification', () => {
           hex(before.tokens[0]?.bindingHash ?? null),
         );
         expect(after.user).toEqual(before.user);
+      });
+    });
+
+    describe('the email budget (ADR 0020 Addendum OTA-225)', () => {
+      /** The counters a verification mail to `address` spends now: [address, sign-up pool]. */
+      function budgetKeys(address: string) {
+        const [own, pool] = emailBudgetCounters(
+          app.get(AuthSecrets).hmacKey(),
+          {
+            kind: 'email_verification',
+            address: normaliseIdentifier(address),
+            now: NOW,
+          },
+        ).map(({ key }) => Uint8Array.from(key));
+        if (own === undefined || pool === undefined) {
+          throw new Error('A verification mail spends two counters');
+        }
+        return [own, pool] as const;
+      }
+      const budgetCounts = (address: string) =>
+        Promise.all(
+          budgetKeys(address).map(
+            async (key) =>
+              (await prisma.authRateLimit.findUnique({ where: { key } }))
+                ?.count,
+          ),
+        );
+      const setAddressCount = (address: string, count: number) =>
+        prisma.authRateLimit.update({
+          where: { key: budgetKeys(address)[0] },
+          data: { count },
+        });
+      const confirmed = async (token: string, bindingToken: string) =>
+        (
+          (await confirm({ token, bindingToken }).expect(200))
+            .body as EmailVerificationConfirmResponse
+        ).outcome;
+
+      it('refuses the sixth mail to an address in 24 h: the same 202, nothing sent, the stored token unchanged, the last link still confirms', async () => {
+        const pending = await signUp();
+        // The first send to a new address spends one of each.
+        expect(await budgetCounts(SIGN_UP.email)).toEqual([1, 1]);
+        for (let n = 0; n < 3; n += 1) {
+          await resend({ email: SIGN_UP.email }).expect(202);
+        }
+        const accepted = await resend({ email: SIGN_UP.email }).expect(202);
+        const lastToken = await lastMailedToken();
+        const before = await snapshot(pending.userId);
+
+        const refused = await resend({ email: SIGN_UP.email }).expect(202);
+
+        expect(answer(refused)).toEqual(answer(accepted));
+        expect(await verificationMails()).toHaveLength(5);
+        expect(await snapshot(pending.userId)).toEqual(before);
+        expect(await budgetCounts(SIGN_UP.email)).toEqual([5, 5]);
+        expect(await confirmed(lastToken, pending.bindingToken)).toBe(
+          'verified',
+        );
+      });
+
+      it('starts a new address window once the stored one began exactly 24 h ago, not 1 ms later', async () => {
+        await seedAccount(1, { pendingExpiresAt: at(DAY) });
+        const [key] = budgetKeys('member1@example.test');
+        await prisma.authRateLimit.create({
+          data: { key, windowStart: at(-DAY + 1), count: 5 },
+        });
+        await resend({ email: 'member1@example.test' }).expect(202, {});
+        expect(await verificationMails()).toHaveLength(0);
+        await prisma.authRateLimit.update({
+          where: { key },
+          data: { windowStart: at(-DAY) },
+        });
+
+        await resend({ email: 'member1@example.test' }).expect(202, {});
+
+        expect(await verificationMails()).toHaveLength(1);
+        expect(
+          await prisma.authRateLimit.findUnique({ where: { key } }),
+        ).toMatchObject({ count: 1, windowStart: NOW });
+      });
+
+      it('rolls a re-submit over budget back whole: no hold, user or token moves, and the first submitter still verifies (H1)', async () => {
+        const pending = await signUp();
+        await setAddressCount(SIGN_UP.email, 5);
+        const before = await snapshot(pending.userId);
+        const sent = mail.sent.length;
+
+        const attacker = await request(app.getHttpServer())
+          .post('/auth/sign-up')
+          .set(from(ATTACKER_IP))
+          .send({ ...SIGN_UP, username: 'Aura', password: ATTACKER_PASSWORD })
+          .expect(202);
+        await dispatcher.settle();
+
+        expect(mail.sent).toHaveLength(sent);
+        expect(await snapshot(pending.userId)).toEqual(before);
+        // The attacker's fresh binding matches nothing; the victim's own click still verifies.
+        const attackerBinding = (attacker.body as SignUpResponse).bindingToken;
+        expect(await confirmed(pending.token, attackerBinding)).toBe(
+          'confirmation_required',
+        );
+        expect(await confirmed(pending.token, pending.bindingToken)).toBe(
+          'verified',
+        );
+      });
+
+      it('refuses every address once the sign-up pool spent 250 today: no account, hold, token or address count is kept', async () => {
+        const [, poolKey] = budgetKeys(SIGN_UP.email);
+        await prisma.authRateLimit.create({
+          data: {
+            key: poolKey,
+            windowStart: new Date('2026-11-19T00:00:00.000Z'),
+            count: 250,
+          },
+        });
+
+        const response = await request(app.getHttpServer())
+          .post('/auth/sign-up')
+          .set(WEB)
+          .send(SIGN_UP)
+          .expect(202);
+        await dispatcher.settle();
+
+        expect(Object.keys(response.body as object)).toEqual(['bindingToken']);
+        expect(mail.sent).toHaveLength(0);
+        expect(await prisma.user.count()).toBe(0);
+        expect(await prisma.usernameHold.count()).toBe(0);
+        expect(await prisma.authToken.count()).toBe(0);
+        // Sign-up's per-IP counter and the untouched pool.
+        expect(await prisma.authRateLimit.count()).toBe(2);
+        expect(await budgetCounts(SIGN_UP.email)).toEqual([undefined, 250]);
+      });
+
+      it('lets exactly the sends left through when resends race: five at once with two left replace the token twice (N3)', async () => {
+        const pending = await signUp();
+        await setAddressCount(SIGN_UP.email, 3);
+
+        const responses = await Promise.all(
+          Array.from({ length: 5 }, () => resend({ email: SIGN_UP.email })),
+        );
+
+        expect(responses.map(({ status }) => status)).toEqual([
+          202, 202, 202, 202, 202,
+        ]);
+        const mails = await verificationMails();
+        expect(mails).toHaveLength(3);
+        expect(await budgetCounts(SIGN_UP.email)).toEqual([5, 3]);
+        const [stored] = await tokenRows({ userId: pending.userId });
+        expect(mails.slice(1).map(({ token }) => hexHash(token))).toContain(
+          stored?.tokenHash,
+        );
       });
     });
   });
