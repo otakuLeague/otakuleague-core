@@ -246,6 +246,13 @@ model AnimeFranchiseOverride {
 // --- Accounts (OTA-139, ADR 0015) -----------------------------------------------------------
 // CHECK constraints (migration auth_sessions): email in lower case, token_hash of 32 bytes.
 
+enum ProfileVisibility {
+  PUBLIC
+  PRIVATE
+
+  @@map("profile_visibility")
+}
+
 model User {
   id                  String              @id @db.Uuid
   // Stored normalised, so the unique index is the duplicate check.
@@ -262,6 +269,10 @@ model User {
   pendingExpiresAt    DateTime?           @map("pending_expires_at") @db.Timestamptz(3)
   // Raised to sign out every device: a session is valid only while it holds this value.
   sessionEpoch        Int                 @default(0) @map("session_epoch")
+  // Plain text, 1 to 300 code points (CHECK in the migration, ADR 0024); null when empty.
+  bio                 String?
+  // Private until the member opts in (ADR 0024).
+  profileVisibility   ProfileVisibility   @default(PRIVATE) @map("profile_visibility")
   createdAt           DateTime            @map("created_at") @db.Timestamptz(3)
   updatedAt           DateTime            @map("updated_at") @db.Timestamptz(3)
   sessions            Session[]

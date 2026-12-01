@@ -12,6 +12,8 @@ import {
   isSessionToken,
   isSignInResponse,
   isSignUpResponse,
+  isUserProfile,
+  BIO_MAX,
   PASSWORD_RAW_MAX,
 } from '@otakuleague/shared-types';
 
@@ -562,6 +564,72 @@ void describe('isAnimeListPage', () => {
       { ...page, entries: undefined },
     ]) {
       assert.equal(isAnimeListPage(value), false, JSON.stringify(value));
+    }
+  });
+});
+
+void describe('isUserProfile', () => {
+  const section = { state: 'not_available' };
+  const header = {
+    username: 'Frieren',
+    avatar: { kind: 'initials', hue: 200 },
+    joinedOn: '2026-11-30',
+    xp: section,
+    seasonRank: section,
+  };
+  const isPrivate = { ...header, visibility: 'private' };
+  const isPublic = {
+    ...header,
+    visibility: 'public',
+    bio: null,
+    stats: section,
+    favourites: section,
+    recentActivity: section,
+  };
+
+  void it('accepts a private header and a public profile, with or without a bio', () => {
+    assert.equal(isUserProfile(isPrivate), true);
+    assert.equal(isUserProfile(isPublic), true);
+    assert.equal(isUserProfile({ ...isPublic, bio: 'Hello\nthere' }), true);
+  });
+
+  void it('reads an unknown section state as a section, so a later slice stays additive', () => {
+    assert.equal(
+      isUserProfile({ ...isPublic, stats: { state: 'ready', total: 3 } }),
+      true,
+    );
+  });
+
+  void it('checks the bio length in code points, and refuses an empty bio', () => {
+    assert.equal(
+      isUserProfile({ ...isPublic, bio: '\u{1F600}'.repeat(BIO_MAX) }),
+      true,
+    );
+    assert.equal(
+      isUserProfile({ ...isPublic, bio: 'a'.repeat(BIO_MAX + 1) }),
+      false,
+    );
+    assert.equal(isUserProfile({ ...isPublic, bio: '' }), false);
+  });
+
+  void it('refuses a bad header, a missing public section or an unknown visibility', () => {
+    assert.equal(isUserProfile({ ...isPrivate, username: 'kai-to' }), false);
+    assert.equal(
+      isUserProfile({ ...isPrivate, joinedOn: '2026-13-01' }),
+      false,
+    );
+    assert.equal(
+      isUserProfile({ ...isPrivate, avatar: { kind: 'initials', hue: 360 } }),
+      false,
+    );
+    assert.equal(isUserProfile({ ...isPrivate, xp: undefined }), false);
+    assert.equal(isUserProfile({ ...isPublic, favourites: undefined }), false);
+    assert.equal(isUserProfile({ ...isPrivate, visibility: 'friends' }), false);
+  });
+
+  void it('refuses what is not an object', () => {
+    for (const value of NOT_OBJECTS) {
+      assert.equal(isUserProfile(value), false);
     }
   });
 });
