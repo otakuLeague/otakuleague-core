@@ -109,6 +109,12 @@ class UsernameTakenRollback extends Error {}
 /** Thrown inside the transaction when the email budget refuses: nothing it wrote is kept. */
 class OverBudgetRollback extends Error {}
 
+/** The budget's rollback, caught right outside its transaction; any other error propagates. */
+function overBudget(error: unknown): typeof OVER_BUDGET {
+  if (error instanceof OverBudgetRollback) return OVER_BUDGET;
+  throw error;
+}
+
 /** The cleanup's own predicate (removeExpiredPendingSignUps): unverified and past its deadline. */
 const stale = (now: string): Prisma.Sql =>
   Prisma.sql`email_verified_at IS NULL AND pending_expires_at <= ${now}::timestamptz`;
@@ -409,42 +415,38 @@ export class SignUpService {
     instant: Date,
   ): Promise<Reissue> {
     const now = instant.toISOString();
-    try {
-      return await this.prisma.$transaction(
-        async (tx): Promise<Reissue> => {
-          const [account] = await tx.$queryRaw<
-            { id: string; username: string }[]
-          >`
-          SELECT id::text AS id, username FROM app_user
-          WHERE email = ${email} AND email_verified_at IS NULL
-            AND pending_expires_at > ${now}::timestamptz
-          FOR UPDATE`;
-          if (account === undefined) return { kind: 'not_pending' };
-          const spend = await this.budget.spend(tx, {
-            kind: 'email_verification',
-            address: email,
-            now: instant,
-          });
-          if (spend.kind === 'refused') throw new OverBudgetRollback();
-          await tx.$executeRaw`
-          INSERT INTO auth_token (token_hash, purpose, user_id, created_at, expires_at)
-          SELECT ${tokenHash}::bytea, 'EMAIL_VERIFICATION'::auth_token_purpose, id,
-            ${now}::timestamptz, pending_expires_at
-          FROM app_user WHERE id = ${account.id}::uuid
-          ON CONFLICT (user_id, purpose) DO UPDATE SET token_hash = EXCLUDED.token_hash,
-            created_at = EXCLUDED.created_at, expires_at = EXCLUDED.expires_at, used_at = NULL`;
-          return {
-            kind: 'reissued',
-            userId: account.id,
-            username: account.username,
-          };
-        },
-        // Explicit: the lock wait above relies on READ COMMITTED re-reading the row.
-        { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted },
-      );
-    } catch (error) {
-      if (error instanceof OverBudgetRollback) return OVER_BUDGET;
-      throw error;
-    }
+    const reissue = this.prisma.$transaction(
+      async (tx): Promise<Reissue> => {
+        const [account] = await tx.$queryRaw<
+          { id: string; username: string }[]
+        >`
+        SELECT id::text AS id, username FROM app_user
+        WHERE email = ${email} AND email_verified_at IS NULL
+          AND pending_expires_at > ${now}::timestamptz
+        FOR UPDATE`;
+        if (account === undefined) return { kind: 'not_pending' };
+        const spend = await this.budget.spend(tx, {
+          kind: 'email_verification',
+          address: email,
+          now: instant,
+        });
+        if (spend.kind === 'refused') throw new OverBudgetRollback();
+        await tx.$executeRaw`
+        INSERT INTO auth_token (token_hash, purpose, user_id, created_at, expires_at)
+        SELECT ${tokenHash}::bytea, 'EMAIL_VERIFICATION'::auth_token_purpose, id,
+          ${now}::timestamptz, pending_expires_at
+        FROM app_user WHERE id = ${account.id}::uuid
+        ON CONFLICT (user_id, purpose) DO UPDATE SET token_hash = EXCLUDED.token_hash,
+          created_at = EXCLUDED.created_at, expires_at = EXCLUDED.expires_at, used_at = NULL`;
+        return {
+          kind: 'reissued',
+          userId: account.id,
+          username: account.username,
+        };
+      },
+      // Explicit: the lock wait above relies on READ COMMITTED re-reading the row.
+      { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted },
+    );
+    return reissue.catch(overBudget);
   }
 }
