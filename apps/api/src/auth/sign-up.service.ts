@@ -228,8 +228,9 @@ export class SignUpService {
    * branch; then one transaction that locks the pending account by email and upserts its token.
    * Nothing moves: no column of `app_user` or of the hold is written, the token's deadline is the
    * account's own (copied in SQL) and its binding stays the one the last submit wrote. Any other
-   * address is `accepted` too and nothing is sent. No hash, no counter keyed by the email; logs
-   * nothing but a failed send (user id only). Database errors propagate (503).
+   * address is `accepted` too and nothing is sent. No hash; only the pending account's send spends
+   * the email budget (OTA-225), and a refused one is `accepted` with nothing sent. Logs nothing but
+   * a failed send (user id only) and a refusal (kind and scope). Database errors propagate (503).
    */
   async resendVerification(
     attempt: ResendVerificationAttempt,
