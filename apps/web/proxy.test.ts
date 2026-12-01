@@ -32,19 +32,15 @@ async function freshProxy(webPublicUrl = 'https://otakuleague.com') {
   vi.stubEnv('WEB_PUBLIC_URL', webPublicUrl);
   const { proxy } = await import('./proxy');
   return {
-    postTo: (path: string) =>
+    postTo: (path: string, headers = VISITOR_POST) =>
       proxy(
         new NextRequest(`https://otakuleague.com${path}`, {
           method: 'POST',
-          headers: VISITOR_POST,
+          headers,
         }),
       ),
-    openLink: (link: string = LINK) =>
-      proxy(
-        new NextRequest(`https://otakuleague.com${link}`, {
-          headers: VISITOR_CLICK,
-        }),
-      ),
+    openLink: (link: string = LINK, headers = VISITOR_CLICK) =>
+      proxy(new NextRequest(`https://otakuleague.com${link}`, { headers })),
   };
 }
 
@@ -156,16 +152,30 @@ describe('proxy with the email link throttle (OTA-223)', () => {
     );
   });
 
-  it('logs nothing for an opening, an over-cap opening or an action POST: the link URL holds the token (OTA-226)', async () => {
+  it('logs nothing on any path: openings, over the cap, a prefetch, an unknown client, POSTs (OTA-226)', async () => {
     const { postTo, openLink } = await freshProxy();
+    const { reportClientIpUnknown } = await import('./src/auth/auth-reports');
     const consoleSpies = (
       ['log', 'info', 'warn', 'error', 'debug', 'trace'] as const
     ).map((level) => vi.spyOn(console, level));
+    const noClient = { 'x-forwarded-for': 'unknown' };
 
     for (let opening = 1; opening <= 10; opening += 1) await openLink();
     expect((await openLink()).status).toBe(303);
+    const prefetch = { ...VISITOR_CLICK, 'sec-purpose': 'prefetch' };
+    expect((await openLink(LINK, prefetch)).status).toBe(200);
+    expect(
+      (await openLink(LINK, { ...VISITOR_CLICK, ...noClient })).status,
+    ).toBe(200);
     expect((await postTo('/')).status).toBe(200);
+    expect((await postTo('/', { ...VISITOR_POST, ...noClient })).status).toBe(
+      200,
+    );
 
+    // The one report on these paths is a route tag: never the URL, its token or an address.
+    expect(vi.mocked(reportClientIpUnknown).mock.calls).toEqual([
+      ['action-throttle'],
+    ]);
     for (const spy of consoleSpies) expect(spy).not.toHaveBeenCalled();
   });
 

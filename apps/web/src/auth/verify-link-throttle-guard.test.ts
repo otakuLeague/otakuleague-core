@@ -58,21 +58,23 @@ function setup(
     clientSource: () => source,
     webPublicUrl,
   });
-  const open = ({
-    url = LINK_URL,
-    method = 'GET',
-    headers: overrides = {},
-    ip = VISITOR,
-  }: Opening = {}) => {
-    const all = { 'x-forwarded-for': ip, ...CLICK, ...overrides };
-    const headers = Object.entries(all).flatMap(([name, value]) =>
-      value === undefined ? [] : [[name, value] as [string, string]],
-    );
-    return guard(new Request(url, { method, headers }));
-  };
+  const open = (opening?: Opening) => guard(linkRequest(opening));
   const openMany = (times: number, opening?: Opening) =>
     Array.from({ length: times }, () => open(opening));
-  return { clock, perNetwork, perSite, open, openMany };
+  return { clock, perNetwork, perSite, guard, open, openMany };
+}
+
+function linkRequest({
+  url = LINK_URL,
+  method = 'GET',
+  headers: overrides = {},
+  ip = VISITOR,
+}: Opening = {}): Request {
+  const all = { 'x-forwarded-for': ip, ...CLICK, ...overrides };
+  const headers = Object.entries(all).flatMap(([name, value]) =>
+    value === undefined ? [] : [[name, value] as [string, string]],
+  );
+  return new Request(url, { method, headers });
 }
 
 const statusOf = (verdict: ProxyGuardVerdict) =>
@@ -84,8 +86,21 @@ function responseOf(verdict: ProxyGuardVerdict): Response {
   return verdict.response;
 }
 
+// For the real link handler (AC3): the request's headers, no cookie, no report.
+const incoming = vi.hoisted(() => ({ headers: new Headers() }));
+vi.mock('next/headers', () => ({
+  headers: () => Promise.resolve(incoming.headers),
+  cookies: () => Promise.resolve({ get: () => undefined, set: vi.fn() }),
+}));
+vi.mock('./auth-reports', () => ({
+  reportClientIpUnknown: vi.fn(),
+  reportAuthCallFault: vi.fn(),
+}));
+
 afterEach(() => {
   vi.restoreAllMocks();
+  vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
 });
 
 describe('the cap', () => {
@@ -369,11 +384,20 @@ describe('the configured origin (WEB_PUBLIC_URL)', () => {
 });
 
 // AC3: the guard may count an opening the handler then answers with 0 calls (a preview, say), but
-// never lets one through uncounted that reaches the API. `handlerCalls` is derived by hand from
-// `verifyEmailLink` and `credentialCall`: no preview (`credentialRoutesOff`), a `WEB_PUBLIC_URL`
-// that `readWebPublicUrl` accepts, and an IP from `readCredentialClientIp` (on Vercel exactly one
-// `x-forwarded-for` address; off Vercel 127.0.0.1 for loopback http, a throw for https).
-describe('every opening the handler would send to the API is counted', () => {
+// never lets one through uncounted that reaches the API. Each row runs the real `verifyEmailLink`
+// (only fetch, cookies and reports faked) and the guard on the same request and env, so the
+// handler's own preview, WEB_PUBLIC_URL and client IP rules decide; `handlerCalls` is checked
+// against it, so the table cannot pass with no call at all.
+describe('every opening the handler sends to the API is counted', () => {
+  const PLATFORM_UNSET = {
+    VERCEL: undefined,
+    VERCEL_ENV: undefined,
+    WEB_PUBLIC_URL: undefined,
+  };
+  const API = {
+    API_BASE_URL: 'https://api.otakuleague.test',
+    INTERNAL_API_KEY: 'fake-internal-api-key-for-tests-only-0123456789',
+  };
   const PRODUCTION = { VERCEL: '1', VERCEL_ENV: 'production' };
   const PREVIEW = { VERCEL: '1', VERCEL_ENV: 'preview' };
   const HTTPS = { WEB_PUBLIC_URL: 'https://otakuleague.com' };
@@ -414,15 +438,31 @@ describe('every opening the handler would send to the API is counted', () => {
     ['off Vercel, nothing set', false, {}, undefined],
   ])(
     '%s: the handler calls the API: %s',
-    (_label, handlerCalls, env, address) => {
-      const { perNetwork, open } = setup(actionClientSourceOf(env), () =>
+    async (_label, handlerCalls, env, address) => {
+      for (const [name, value] of Object.entries({
+        ...PLATFORM_UNSET,
+        ...API,
+        ...env,
+      })) {
+        vi.stubEnv(name, value);
+      }
+      const fetchSpy = vi.fn(() => Promise.reject(new Error('no network')));
+      vi.stubGlobal('fetch', fetchSpy);
+      vi.resetModules();
+      const { verifyEmailLink } = await import('./verify-email-link');
+      const { perNetwork, guard } = setup(actionClientSourceOf(env), () =>
         readOptionalWebPublicUrl(env),
       );
-      open({ headers: { 'x-forwarded-for': address } });
+      const request = linkRequest({ headers: { 'x-forwarded-for': address } });
+      incoming.headers = request.headers;
 
+      guard(request);
+      await verifyEmailLink(request);
+      const apiCalls = fetchSpy.mock.calls.length;
       const counted = perNetwork.size() === 1;
-      expect({ handlerCalls, counted }).not.toEqual({
-        handlerCalls: true,
+      expect(apiCalls).toBe(handlerCalls ? 1 : 0);
+      expect({ apiCalls, counted }).not.toEqual({
+        apiCalls: 1,
         counted: false,
       });
     },

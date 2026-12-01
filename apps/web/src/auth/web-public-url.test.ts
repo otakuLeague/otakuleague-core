@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { describe, expect, it } from 'vitest';
+import { assertType, describe, expect, it } from 'vitest';
 import {
   isSameOrigin,
   parseWebPublicUrl,
@@ -125,15 +125,12 @@ describe('readOptionalWebPublicUrl', () => {
 });
 
 describe('the WebPublicUrl brand (OTA-226)', () => {
-  it('is made only by parsing: a hand-built origin, say a request host, is not one', () => {
-    // @ts-expect-error a plain object lacks the brand, so no request's Host can stand in for it
-    const handBuilt: WebPublicUrl = {
-      origin: 'https://evil.example',
-      isHttps: true,
-    };
-    const parsed: WebPublicUrl = parseWebPublicUrl('https://evil.example');
-
-    expect(handBuilt.origin).toBe(parsed.origin);
+  it('is made only by parsing: a hand-built origin or a spread copy is not one', () => {
+    const parsed = parseWebPublicUrl('https://beta.otakuleague.com');
+    // @ts-expect-error a plain object lacks the private field: no request's Host stands in for it
+    assertType<WebPublicUrl>({ origin: 'https://evil.example', isHttps: true });
+    // @ts-expect-error a spread copies the fields, never the private field
+    assertType<WebPublicUrl>({ ...parsed, origin: 'https://evil.example' });
   });
 });
 

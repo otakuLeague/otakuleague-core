@@ -1,16 +1,19 @@
-declare const webPublicUrlBrand: unique symbol;
-
 /**
  * The web's own origin (ADR 0015): names the session cookie, checks `next` and `Origin`, and is the
- * proxy's absolute `Location`. Only `parseWebPublicUrl` makes one (its one cast; tests call it too),
- * so a request's `Host` or `X-Forwarded-Host` can never be passed off as it (OTA-226).
+ * proxy's absolute `Location`. Only `parseWebPublicUrl` makes one (the class is not exported; tests
+ * call it too), so a request's `Host` or `X-Forwarded-Host` can never be passed off as it (OTA-226).
+ * The private member is nominal: a hand-built object or a spread copy (`{ ...url, origin }`) lacks
+ * it. Declared only, so it exists in no value (`toEqual` and a spread see `origin` and `isHttps`).
  */
-export interface WebPublicUrl {
-  /** Scheme, host and port only, no trailing slash: `https://beta.otakuleague.com`. */
-  readonly origin: string;
-  readonly isHttps: boolean;
-  readonly [webPublicUrlBrand]: true;
+class ParsedWebPublicUrl {
+  declare private readonly parsed: true;
+  constructor(
+    /** Scheme, host and port only, no trailing slash: `https://beta.otakuleague.com`. */
+    readonly origin: string,
+    readonly isHttps: boolean,
+  ) {}
 }
+export type WebPublicUrl = ParsedWebPublicUrl;
 
 const WEB_PUBLIC_URL_HINT =
   "Set it to the web's own origin with no path, query, fragment or credentials: https://<host>, or http only for localhost, 127.0.0.1 or [::1] (e.g. WEB_PUBLIC_URL=http://localhost:3000).";
@@ -79,8 +82,7 @@ export function parseWebPublicUrl(rawValue: string | undefined): WebPublicUrl {
   ) {
     throw new Error(INVALID_MESSAGE);
   }
-  // The brand's one maker: every check above has passed.
-  return { origin: url.origin, isHttps } as WebPublicUrl;
+  return new ParsedWebPublicUrl(url.origin, isHttps);
 }
 
 /**

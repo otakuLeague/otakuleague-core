@@ -148,12 +148,10 @@ describe('auth cookie import gate', () => {
 
   // It names every auth cookie and is the proxy's Location origin: only the parser makes one, so a
   // request's Host can never be cast into it (OTA-226).
-  it('finds a cast to WebPublicUrl only in its definition file', () => {
+  it('finds no cast to WebPublicUrl', () => {
     expect(
-      SOURCES.filter(({ text }) => /\bas\s+WebPublicUrl\b/.test(text)).map(
-        ({ file }) => file,
-      ),
-    ).toEqual(['src/auth/web-public-url.ts']);
+      SOURCES.filter(({ text }) => /\bas\s+WebPublicUrl\b/.test(text)),
+    ).toEqual([]);
   });
 
   it('pins 6 files in all, the definition included', () => {
