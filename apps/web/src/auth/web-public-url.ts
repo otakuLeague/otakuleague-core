@@ -1,8 +1,15 @@
-/** The web's own origin (ADR 0015): names the session cookie, later checks `next` and `Origin`. */
+declare const webPublicUrlBrand: unique symbol;
+
+/**
+ * The web's own origin (ADR 0015): names the session cookie, checks `next` and `Origin`, and is the
+ * proxy's absolute `Location`. Only `parseWebPublicUrl` makes one (its one cast; tests call it too),
+ * so a request's `Host` or `X-Forwarded-Host` can never be passed off as it (OTA-226).
+ */
 export interface WebPublicUrl {
   /** Scheme, host and port only, no trailing slash: `https://beta.otakuleague.com`. */
   readonly origin: string;
   readonly isHttps: boolean;
+  readonly [webPublicUrlBrand]: true;
 }
 
 const WEB_PUBLIC_URL_HINT =
@@ -33,6 +40,23 @@ export function readWebPublicUrl(
   return webPublicUrl;
 }
 
+/**
+ * `readWebPublicUrl`, or nothing when it would throw (missing or invalid), for the proxy's email
+ * link guard: the link handler then makes 0 calls, so the guard passes uncounted. It never reads
+ * `VERCEL_ENV`: a preview passes uncounted only because Preview sets no `WEB_PUBLIC_URL`
+ * (docs/deploy-vercel.md); were one set there, a preview would be counted, harmlessly (the handler
+ * answers it `/auth` with 0 calls).
+ */
+export function readOptionalWebPublicUrl(
+  env: Readonly<Record<string, string | undefined>>,
+): WebPublicUrl | undefined {
+  try {
+    return readWebPublicUrl(env);
+  } catch {
+    return undefined;
+  }
+}
+
 /** Throws one message that names the variable and never echoes the value. */
 export function parseWebPublicUrl(rawValue: string | undefined): WebPublicUrl {
   const raw = rawValue?.trim();
@@ -55,7 +79,8 @@ export function parseWebPublicUrl(rawValue: string | undefined): WebPublicUrl {
   ) {
     throw new Error(INVALID_MESSAGE);
   }
-  return { origin: url.origin, isHttps };
+  // The brand's one maker: every check above has passed.
+  return { origin: url.origin, isHttps } as WebPublicUrl;
 }
 
 /**

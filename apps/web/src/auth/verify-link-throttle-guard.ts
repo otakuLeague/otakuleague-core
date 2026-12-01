@@ -1,19 +1,20 @@
 import { EMAIL_VERIFICATION_LINK } from '@otakuleague/shared-types';
 import type { ClientNetwork } from '../api/client-ip';
-import type {
-  ActionThrottle,
-  ActionThrottleConfig,
-  ActionThrottleKey,
+import {
+  takeOnBothTiers,
+  type ActionThrottle,
+  type ActionThrottleConfig,
+  type ActionThrottleKey,
 } from './action-throttle';
 import {
-  GUARD_PASS,
+  PROXY_GUARD_PASS,
   throttleClientOf,
   type ActionClientSource,
-  type ActionGuardVerdict,
+  type ProxyGuardVerdict,
 } from './action-throttle-guard';
 import { EMAIL_LINK_LANDINGS, linkRequestKindOf } from './email-link';
 import { seeOtherFromProxy } from './see-other';
-import { readWebPublicUrl, type WebPublicUrl } from './web-public-url';
+import type { WebPublicUrl } from './web-public-url';
 
 /**
  * 10 opened links per IPv4 or IPv6 /64 every 15 minutes, the API's confirm limit, on this
@@ -25,31 +26,23 @@ export const VERIFY_LINK_THROTTLE_CONFIG: ActionThrottleConfig = {
   maxEntries: 10_000,
 };
 
+/** Each IPv6 /48 also gets 50 openings a window, five /64s spending their whole cap (OTA-226). */
+export const VERIFY_LINK_SITE_THROTTLE_CONFIG: ActionThrottleConfig = {
+  ...VERIFY_LINK_THROTTLE_CONFIG,
+  limit: 50,
+};
+
 export interface VerifyLinkThrottleGuardOptions {
   /** The keyer under this instance's secret, shared with the action guard. */
   readonly keyOf: (network: ClientNetwork) => ActionThrottleKey;
-  /** `VERIFY_LINK_THROTTLE_CONFIG`; no IPv6 /48 tier. */
+  /** 10 per IPv4 or IPv6 /64 (`VERIFY_LINK_THROTTLE_CONFIG`). */
   readonly perNetwork: ActionThrottle;
+  /** 50 per IPv6 /48 (`VERIFY_LINK_SITE_THROTTLE_CONFIG`); never the action guard's. */
+  readonly perSite: ActionThrottle;
   /** Read on each request it counts, never at build. */
   readonly clientSource: () => ActionClientSource;
   /** `readOptionalWebPublicUrl(process.env)`: the origin of the over-cap `Location`. */
   readonly webPublicUrl: () => WebPublicUrl | undefined;
-}
-
-/**
- * `WEB_PUBLIC_URL` as the handler reads it, or nothing when it is missing or invalid: the handler
- * then makes 0 calls, so the guard passes uncounted. It never reads `VERCEL_ENV`: a preview passes
- * uncounted only because Preview sets no `WEB_PUBLIC_URL` (docs/deploy-vercel.md); were one set
- * there, a preview would be counted, harmlessly (the handler answers it `/auth` with 0 calls).
- */
-export function readOptionalWebPublicUrl(
-  env: Readonly<Record<string, string | undefined>>,
-): WebPublicUrl | undefined {
-  try {
-    return readWebPublicUrl(env);
-  } catch {
-    return undefined;
-  }
 }
 
 /**
@@ -90,25 +83,35 @@ function isLinkOpening(request: Request): boolean {
  * opening without a known client passes uncounted: the handler's credential call then refuses
  * with 0 calls (`client_ip_unknown`, reported there); so does one without a valid
  * `WEB_PUBLIC_URL` (the handler lands on try-again or `/auth`, 0 calls). Else it counts on its /64
- * (or IPv4); over the cap it gets the handler's try-again answer with an absolute `Location` under
- * that origin (`seeOtherFromProxy`: bodiless 303, `no-store`, no Referer, no token), so the
- * handler never runs and nothing reaches the API. No I/O, no log.
+ * (or IPv4) and its IPv6 /48 together, or on neither (`takeOnBothTiers`; IPv4, IPv4-mapped and
+ * loopback have no /48); over either cap it gets the handler's try-again answer with an absolute
+ * `Location` under that origin, never the request's (`seeOtherFromProxy`: bodiless 303,
+ * `no-store`, no Referer, no token), so the handler never runs and nothing reaches the API. No
+ * I/O, no log.
  */
 export function createVerifyLinkThrottleGuard({
   keyOf,
   perNetwork,
+  perSite,
   clientSource,
   webPublicUrl,
-}: VerifyLinkThrottleGuardOptions): (request: Request) => ActionGuardVerdict {
+}: VerifyLinkThrottleGuardOptions): (request: Request) => ProxyGuardVerdict {
   return (request) => {
     perNetwork.forgetEnded();
-    if (!isLinkOpening(request)) return GUARD_PASS;
+    perSite.forgetEnded();
+    if (!isLinkOpening(request)) return PROXY_GUARD_PASS;
     const client = throttleClientOf(request.headers, clientSource());
-    if (client.kind === 'unknown') return GUARD_PASS;
+    if (client.kind === 'unknown') return PROXY_GUARD_PASS;
     const origin = webPublicUrl();
-    if (origin === undefined) return GUARD_PASS;
-    return perNetwork.take(keyOf(client.network)).kind === 'allowed'
-      ? GUARD_PASS
+    if (origin === undefined) return PROXY_GUARD_PASS;
+    const decision = takeOnBothTiers(
+      perNetwork,
+      perSite,
+      keyOf(client.network),
+      client.site === undefined ? undefined : keyOf(client.site),
+    );
+    return decision.kind === 'allowed'
+      ? PROXY_GUARD_PASS
       : {
           kind: 'answer',
           response: seeOtherFromProxy(origin, EMAIL_LINK_LANDINGS.tryAgain),

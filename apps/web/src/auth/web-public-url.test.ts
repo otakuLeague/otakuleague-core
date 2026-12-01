@@ -3,7 +3,9 @@ import { describe, expect, it } from 'vitest';
 import {
   isSameOrigin,
   parseWebPublicUrl,
+  readOptionalWebPublicUrl,
   readWebPublicUrl,
+  type WebPublicUrl,
 } from './web-public-url';
 
 describe('parseWebPublicUrl', () => {
@@ -89,6 +91,49 @@ describe('readWebPublicUrl', () => {
         WEB_PUBLIC_URL: 'https://beta.otakuleague.com/',
       }),
     ).toEqual({ origin: 'https://beta.otakuleague.com', isHttps: true });
+  });
+});
+
+describe('readOptionalWebPublicUrl', () => {
+  it.each<[string, Record<string, string>, string | undefined]>([
+    ['missing', {}, undefined],
+    ['empty', { WEB_PUBLIC_URL: '' }, undefined],
+    ['with a path', { WEB_PUBLIC_URL: 'https://otakuleague.com/x' }, undefined],
+    [
+      'http off loopback',
+      { WEB_PUBLIC_URL: 'http://otakuleague.com' },
+      undefined,
+    ],
+    [
+      'loopback http on Vercel',
+      { VERCEL: '1', WEB_PUBLIC_URL: 'http://localhost:3000' },
+      undefined,
+    ],
+    [
+      'https',
+      { WEB_PUBLIC_URL: 'https://otakuleague.com/' },
+      'https://otakuleague.com',
+    ],
+    [
+      'loopback http',
+      { WEB_PUBLIC_URL: 'http://127.0.0.1:3000' },
+      'http://127.0.0.1:3000',
+    ],
+  ])('reads %s as %s', (_label, env, origin) => {
+    expect(readOptionalWebPublicUrl(env)?.origin).toBe(origin);
+  });
+});
+
+describe('the WebPublicUrl brand (OTA-226)', () => {
+  it('is made only by parsing: a hand-built origin, say a request host, is not one', () => {
+    // @ts-expect-error a plain object lacks the brand, so no request's Host can stand in for it
+    const handBuilt: WebPublicUrl = {
+      origin: 'https://evil.example',
+      isHttps: true,
+    };
+    const parsed: WebPublicUrl = parseWebPublicUrl('https://evil.example');
+
+    expect(handBuilt.origin).toBe(parsed.origin);
   });
 });
 

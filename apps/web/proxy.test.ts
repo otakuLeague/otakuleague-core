@@ -145,6 +145,30 @@ describe('proxy with the email link throttle (OTA-223)', () => {
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 
+  it('sends the 11th opening to WEB_PUBLIC_URL, never to the host the request named (OTA-226)', async () => {
+    const { openLink } = await freshProxy('https://beta.otakuleague.com');
+    for (let opening = 1; opening <= 10; opening += 1) await openLink();
+
+    const refused = await openLink();
+    expect(refused.status).toBe(303);
+    expect(refused.headers.get('location')).toBe(
+      `https://beta.otakuleague.com${EMAIL_LINK_LANDINGS.tryAgain}`,
+    );
+  });
+
+  it('logs nothing for an opening, an over-cap opening or an action POST: the link URL holds the token (OTA-226)', async () => {
+    const { postTo, openLink } = await freshProxy();
+    const consoleSpies = (
+      ['log', 'info', 'warn', 'error', 'debug', 'trace'] as const
+    ).map((level) => vi.spyOn(console, level));
+
+    for (let opening = 1; opening <= 10; opening += 1) await openLink();
+    expect((await openLink()).status).toBe(303);
+    expect((await postTo('/')).status).toBe(200);
+
+    for (const spy of consoleSpies) expect(spy).not.toHaveBeenCalled();
+  });
+
   it('passes every opening uncounted without a valid WEB_PUBLIC_URL', async () => {
     const { openLink } = await freshProxy('');
     for (let opening = 1; opening <= 11; opening += 1) {

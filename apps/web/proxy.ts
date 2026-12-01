@@ -17,9 +17,10 @@ import {
 import { reportClientIpUnknown } from './src/auth/auth-reports';
 import {
   createVerifyLinkThrottleGuard,
-  readOptionalWebPublicUrl,
+  VERIFY_LINK_SITE_THROTTLE_CONFIG,
   VERIFY_LINK_THROTTLE_CONFIG,
 } from './src/auth/verify-link-throttle-guard';
+import { readOptionalWebPublicUrl } from './src/auth/web-public-url';
 
 /** Never hold an anime page longer than this: past it the page answers on its own. */
 const RESOLVE_TIMEOUT_MS = 300;
@@ -34,7 +35,7 @@ const slugProxy = createSlugProxy({
 
 // Counts live in this instance's memory, keyed under random bytes drawn once per instance and held
 // only by the keyer: no shared secret, no variable (ADR 0015 Addendum OTA-207, decision 3). Both
-// guards share the keyer; each keeps its own counters.
+// guards share the keyer; each keeps its own two counters (/64 or IPv4, and IPv6 /48).
 const keyOf = createActionThrottleKeyer(
   randomBytes(ACTION_THROTTLE_MIN_SECRET_BYTES),
 );
@@ -50,6 +51,7 @@ const guardActionPost = createActionThrottleGuard({
 const guardVerifyLink = createVerifyLinkThrottleGuard({
   keyOf,
   perNetwork: createActionThrottle(VERIFY_LINK_THROTTLE_CONFIG, Date.now),
+  perSite: createActionThrottle(VERIFY_LINK_SITE_THROTTLE_CONFIG, Date.now),
   clientSource: () => actionClientSourceOf(process.env),
   webPublicUrl: () => readOptionalWebPublicUrl(process.env),
 });
