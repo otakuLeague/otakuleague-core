@@ -68,8 +68,8 @@ const hasSearchableText = (query: string): boolean =>
 
 /**
  * Searches the titles we already store (ADR 0016). Never calls a source, and never counts as
- * a view: listing an anime must not postpone its 30-day purge. `total` counts ranked anime;
- * a hit is dropped when its anime vanished between the two queries (purged) or no shown
+ * a view: listing an anime is not a view (last_viewed_at stays). `total` counts ranked anime;
+ * a hit is dropped when its anime vanished between the two queries or no shown
  * source names an id for it, so a page can hold fewer hits than `total` implies.
  */
 @Injectable()

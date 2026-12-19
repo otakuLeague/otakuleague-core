@@ -18,9 +18,9 @@ Non-functional, with numbers:
 
 1. Latency: a page we hold, fresh or stale, is answered from PostgreSQL alone in at most 4 primary-key queries (3 before ADR 0018 added the `imported` lookup) and zero source calls (target p95 50 ms; the integration test asserts the zero).
 2. Quota: at most 1 AniList request per list and block of 50 entries per TTL, never one per anime. The three Home rows cost 6 requests a day out of 43,200.
-3. Availability: with AniList down, every page fetched in the last 30 days still answers 200, marked `stale`.
+3. Availability: with AniList down, every page fetched in the last 30 days still answers 200, marked `stale`. *Superseded by [ADR 0026](0026-keep-catalog-data.md): kept for good, no purge.*
 4. Freshness: trending 1 h, airing 6 h, upcoming, top and seasonal 24 h.
-5. Bounded cost: at most 1,000 entries deep per list, about 20 KB per stored page, pages not refreshed for 30 days deleted.
+5. Bounded cost: at most 1,000 entries deep per list, about 20 KB per stored page, pages not refreshed for 30 days deleted. *Superseded by [ADR 0026](0026-keep-catalog-data.md): kept for good, no purge.*
 
 Consistency or availability: **availability**. A list that is an hour old, or shows an anime twice across two pages, harms nobody; a Home page waiting on AniList does.
 
@@ -81,13 +81,13 @@ flowchart LR
 
 **Adult and removed.** The query filters `isAdult: false` and the mapper drops any entry not explicitly `isAdult: false`; entries whose identity has `removed_at` are dropped when serving.
 
-**Purge.** The daily purge deletes pages with `fetched_at` older than 30 days. A page still being read is refreshed long before, so no "last read" column and no write on read.
+**Purge.** The daily purge deletes pages with `fetched_at` older than 30 days. A page still being read is refreshed long before, so no "last read" column and no write on read. *Superseded by [ADR 0026](0026-keep-catalog-data.md): kept for good, no purge.*
 
 ### Deep dives
 
 - **Latency.** Warm path: up to 2 rows by primary key and one `anilist_id IN (≤ 50)` on `anime_identity`. Cold path: one AniList call (worst case 12 s, then 503) and up to 50 slug claims, once per anime ever.
 - **Quota.** Home: airing 4 a day, seasonal 1, top 1. Each further list, genre or block of 50 costs one request per TTL only while someone reads it. Everything except seasonal at once (4 kinds × 19 genre choices × 20 pages, each read every TTL) would be about 11,400 a day, 26% of the budget, four fifths of it `trending`.
-- **Availability.** Stale pages never expire on read; only the 30-day purge removes them. A refresh that fails starts the limiter's existing cool-down, during which no refresh is tried.
+- **Availability.** Stale pages never expire on read; only the 30-day purge removes them. A refresh that fails starts the limiter's existing cool-down, during which no refresh is tried. *Superseded by [ADR 0026](0026-keep-catalog-data.md): kept for good, no purge.*
 - **Bounded cost.** Realistic: under 300 rows, about 6 MB. Identities grow by one row plus about two slugs per listed anime, at most AniList's catalogue (about 20,000), and hold no AniList data beyond the slug.
 
 ## Consequences

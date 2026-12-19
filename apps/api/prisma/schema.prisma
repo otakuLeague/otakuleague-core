@@ -63,11 +63,11 @@ enum AnimeSeason {
 model Anime {
   id               String                @id @db.Uuid
   createdAt        DateTime              @map("created_at") @db.Timestamptz(3)
-  // Drives the cache purge: an anime nobody opened for 30 days is deleted (ADR 0006).
+  // Last view, written at most hourly. Nothing deletes by it (ADR 0026); it marks who still reads this anime, for the runbook's scoped cleanup.
   lastViewedAt     DateTime              @map("last_viewed_at") @db.Timestamptz(3)
   externalIds      AnimeExternalId[]
   snapshots        AnimeSourceSnapshot[]
-  // RESTRICT (ADR 0022): the purge skips listed anime; removal deletes their entries first.
+  // RESTRICT (ADR 0022): guards removal; a takedown or adult flag deletes the entries first.
   watchlistEntries WatchlistEntry[]
 
   @@index([lastViewedAt])
@@ -149,7 +149,7 @@ model AnimeSourceSnapshot {
 }
 
 // --- Anime slugs (OTA-94, ADR 0007) ----------------------------------------------------
-// Keyed on the AniList id with no relation to Anime: the 30-day purge never deletes a slug.
+// Keyed on the AniList id with no relation to Anime: deleting an anime never deletes a slug.
 
 model AnimeIdentity {
   anilistId     Int         @id @map("anilist_id")
@@ -191,7 +191,7 @@ enum FranchiseRole {
 }
 
 // One walked AniList anime: its summary and all its relation edges (AniList data only).
-// No relation to Anime: expires on its own, 30 days after last_used_at.
+// No relation to Anime: kept for good (ADR 0026); last_used_at marks who still reads the node.
 model AnimeRelationNode {
   anilistId     Int          @id @map("anilist_id")
   fetchedAt     DateTime     @map("fetched_at") @db.Timestamptz(3)
@@ -229,7 +229,7 @@ model AnimeListPage {
   @@map("anime_list_page")
 }
 
-// Manual fixes, one per AniList id, shipped as reviewed data migrations; never purged.
+// Manual fixes, one per AniList id, shipped as reviewed data migrations.
 // CHECK constraints (migrations franchise_walk, franchise_override_label_trim): label of
 // 1-60 characters and not only spaces, role or label set, note not only spaces. Later
 // migrations upsert with ON CONFLICT (ADR 0008).

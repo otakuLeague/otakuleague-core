@@ -74,7 +74,7 @@ describe('anime slug proxy', () => {
     );
   });
 
-  it('lets the canonical slug through, a purged anime included (resolve reads the database only)', async () => {
+  it('lets the canonical slug through, a deleted anime included (resolve reads the database only)', async () => {
     const { visit } = setUp(() => found('attack-on-titan'));
 
     const response = await visit('/anime/attack-on-titan/cast');

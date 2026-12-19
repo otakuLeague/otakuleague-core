@@ -16,7 +16,7 @@ import { mergeAnime, type StoredAnime, visibleIdSources } from './anime.merge';
 import { ANIME_WITH_DATA, DB_ID_SOURCE, fromAnimeRow } from './anime.rows';
 import type { AnimeRef } from './sources/source.types';
 
-/** lastViewedAt only drives the 30-day purge: one write per hour per anime is plenty. */
+/** lastViewedAt marks who still reads an anime (ADR 0026, nothing deletes by it): one write per hour per anime is plenty. */
 const VIEW_WRITE_INTERVAL_MS = 60 * 60 * 1000;
 
 @Injectable()
@@ -47,7 +47,7 @@ export class AnimeService {
 
   /**
    * Which anime a slug names, any letter case, from the database only: never an import or a
-   * source call, so it stays fast for a purged anime too (OTA-97).
+   * source call, so it stays fast for a never-imported anime too (OTA-97).
    */
   async resolveSlug(requested: string): Promise<AnimeSlugResolution> {
     const slug = await this.prisma.animeSlug.findUnique({
@@ -80,7 +80,7 @@ export class AnimeService {
       'page_view',
       caller,
     );
-    // A re-import can move the canonical (its title changed while it was purged).
+    // A re-import can move the canonical (its title changed after it was deleted).
     return anime.canonicalSlug !== null && anime.canonicalSlug !== requested
       ? { kind: 'redirect', canonicalSlug: anime.canonicalSlug }
       : { kind: 'anime', anime };

@@ -2,7 +2,7 @@ import { Injectable, Logger, type OnModuleDestroy } from '@nestjs/common';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { Clock } from '../common/clock-and-random.module';
 import { PrismaService } from '../prisma/prisma.service';
-import { PURGE_AFTER_MS, refreshTtlMs } from './cache-ttl';
+import { refreshTtlMs } from './cache-ttl';
 import {
   NODE_CAP,
   traverseFranchise,
@@ -84,19 +84,6 @@ export class FranchiseWalker implements OnModuleDestroy {
   async onModuleDestroy(): Promise<void> {
     this.stopping = true;
     await this.settle();
-  }
-
-  /**
-   * Deletes walked rows no franchise view used for 30 days (ADR 0006 purge). One statement,
-   * unlike the anime purge's batches: the table is bounded by the node cap per franchise
-   * viewed in the last 30 days, and it has no foreign keys to cascade.
-   */
-  async purgeUnused(): Promise<number> {
-    const cutoff = new Date(this.clock.now().getTime() - PURGE_AFTER_MS);
-    const { count } = await this.prisma.animeRelationNode.deleteMany({
-      where: { lastUsedAt: { lt: cutoff } },
-    });
-    return count;
   }
 
   /**

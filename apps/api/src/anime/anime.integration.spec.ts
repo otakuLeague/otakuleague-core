@@ -793,11 +793,11 @@ describe('GET /anime/:idSource/:externalId', () => {
     expect(await prisma.animeSlug.count()).toBe(0);
   });
 
-  it('marks a purged anime removed when its re-import comes back adult', async () => {
+  it('marks a deleted anime removed when its re-import comes back adult', async () => {
     await get('/anime/myanimelist/52991').expect(200);
     await importer.settle();
     clock.advance(31 * DAY_MS);
-    expect(await importer.purgeUnviewed()).toBe(1);
+    await prisma.anime.deleteMany();
     const frieren = record(record(fixture('anilist-frieren')).data).Media;
     aniListByMalId.set(52991, {
       data: { Media: { ...record(frieren), isAdult: true } },
@@ -860,12 +860,12 @@ describe('GET /anime/:idSource/:externalId', () => {
     expect(await slugTable()).toEqual(expected);
   });
 
-  it('keeps the slugs through the purge and reuses them on re-import', async () => {
+  it('keeps the slugs through a deletion and reuses them on re-import', async () => {
     await get('/anime/myanimelist/16498').expect(200);
     await importer.settle();
     const importedAt = clock.now();
     clock.advance(31 * DAY_MS);
-    expect(await importer.purgeUnviewed()).toBe(1);
+    await prisma.anime.deleteMany();
 
     expect((await slugsOf(16498)).all).toHaveLength(2);
     expect(
@@ -956,11 +956,10 @@ describe('GET /anime/:idSource/:externalId', () => {
       }
     });
 
-    it('resolves a purged anime from the database, without any source call', async () => {
+    it('resolves a deleted anime from the database, without any source call', async () => {
       await get('/anime/myanimelist/16498').expect(200);
       await importer.settle();
-      clock.advance(31 * DAY_MS);
-      expect(await importer.purgeUnviewed()).toBe(1);
+      await prisma.anime.deleteMany();
       anilist.calls = 0;
       jikan.calls = 0;
 
@@ -1075,11 +1074,10 @@ describe('GET /anime/:idSource/:externalId', () => {
       expect([anilist.calls, jikan.calls]).toEqual([2, 2]);
     });
 
-    it('re-imports a purged anime from its slug', async () => {
+    it('re-imports a deleted anime from its slug', async () => {
       await get('/anime/myanimelist/16498').expect(200);
       await importer.settle();
-      clock.advance(31 * DAY_MS);
-      expect(await importer.purgeUnviewed()).toBe(1);
+      await prisma.anime.deleteMany();
 
       const body = (await bySlug('attack-on-titan').expect(200))
         .body as AnimeBySlug;
@@ -1105,11 +1103,10 @@ describe('GET /anime/:idSource/:externalId', () => {
       await get('/anime/anilist/16498').expect(404);
     });
 
-    it('redirects when re-importing a purged anime moves its canonical slug', async () => {
+    it('redirects when re-importing a deleted anime moves its canonical slug', async () => {
       await get('/anime/myanimelist/16498').expect(200);
       await importer.settle();
-      clock.advance(31 * DAY_MS);
-      expect(await importer.purgeUnviewed()).toBe(1);
+      await prisma.anime.deleteMany();
       const aot = record(record(fixture('anilist-attack-on-titan')).data).Media;
       aniListByMalId.set(16498, {
         data: {
@@ -1157,20 +1154,29 @@ describe('GET /anime/:idSource/:externalId', () => {
     expect(source.body).toMatchObject({ error: { code: 'VALIDATION_FAILED' } });
   });
 
-  it('purges anime nobody opened for 30 days, and keeps the others', async () => {
+  it('still serves an anime nobody opened for 31 days, and refreshes it on view (ADR 0026)', async () => {
     await get('/anime/myanimelist/16498').expect(200);
-    await get('/anime/myanimelist/52991').expect(200);
     await importer.settle();
-    clock.advance(20 * DAY_MS);
-    await get('/anime/slugs/frieren-beyond-journeys-end').expect(200);
-    await importer.settle();
-    clock.advance(11 * DAY_MS);
+    const importedAt = clock.now();
+    anilist.calls = 0;
+    clock.advance(31 * DAY_MS);
 
-    expect(await importer.purgeUnviewed()).toBe(1);
-    expect(
-      await prisma.animeExternalId.findMany({ select: { externalId: true } }),
-    ).toEqual(expect.arrayContaining([{ externalId: 52991 }]));
+    const body: unknown = (
+      await get('/anime/slugs/attack-on-titan').expect(200)
+    ).body;
+    await importer.settle();
+
+    expect(record(body).kind).toBe('anime');
+    expect(anilist.calls).toBeGreaterThan(0);
     expect(await counts()).toEqual({ anime: 1, ids: 2, snapshots: 2 });
+    const anime = await prisma.anime.findFirstOrThrow();
+    expect(anime.lastViewedAt).toEqual(clock.now());
+    const anilistSnapshot = await prisma.animeSourceSnapshot.findFirstOrThrow({
+      where: { source: 'ANILIST' },
+    });
+    expect(anilistSnapshot.fetchedAt.getTime()).toBeGreaterThan(
+      importedAt.getTime(),
+    );
   });
 
   describe('watchlist safety (OTA-141, ADR 0022)', () => {
@@ -1224,35 +1230,6 @@ describe('GET /anime/:idSource/:externalId', () => {
       await get('/anime/myanimelist/52991').expect(200);
       await importer.settle();
       await addMember();
-    });
-
-    it('purges an unlisted anime and keeps a listed one, until its entry is deleted', async () => {
-      const listed = await animeIdOf(16498);
-      await list(listed);
-      clock.advance(31 * DAY_MS);
-
-      expect(await importer.purgeUnviewed()).toBe(1);
-      expect(await prisma.anime.findMany({ select: { id: true } })).toEqual([
-        { id: listed },
-      ]);
-      expect(await prisma.watchlistEntry.count()).toBe(1);
-
-      await prisma.watchlistEntry.deleteMany();
-
-      expect(await importer.purgeUnviewed()).toBe(1);
-      expect(await prisma.anime.count()).toBe(0);
-    });
-
-    it('purges past a full batch of listed anime instead of looping on it', async () => {
-      aniListExtra.push(aotTwin(99001, { english: 'Other', romaji: 'Other' }));
-      await get('/anime/anilist/99001').expect(200);
-      await importer.settle();
-      await list(await animeIdOf(16498));
-      await list(await animeIdOf(52991));
-      clock.advance(31 * DAY_MS);
-
-      expect(await importer.purgeUnviewed(2)).toBe(1);
-      expect(await prisma.anime.count()).toBe(2);
     });
 
     it('refuses to delete a listed anime directly', async () => {

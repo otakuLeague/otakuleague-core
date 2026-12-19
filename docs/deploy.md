@@ -131,7 +131,7 @@ The copy we rely on is the nightly encrypted dump below (OTA-170): Railway Hobby
 `.github/workflows/db-backup.yml` runs every night at 03:17 UTC (GitHub may start it late) and on demand: Actions → DB backup → Run workflow, or `gh workflow run db-backup.yml`. Neither works until the file is on main.
 
 - It runs `pg_dump --format=custom --no-owner --no-privileges` from the `postgres:18` image (the client must be at least the server's major) through the TCP proxy with `sslmode=require`, piped straight into `age` encrypted to Farouk's public key: the plaintext is never written to a file, Docker's log included (`--log-driver none`). Each run uploads one artifact, `db-backup`, holding `otakuleague-<YYYY-MM-DDTHHMM>Z.dump.age`. GitHub deletes it after 60 days.
-- The data of the AniList and Jikan cache tables (`anime_source_snapshot`, `anime_relation_node`, `anime_list_page`) is left out, their schema kept: AniList's terms forbid using its data "as a backup" (ADR 0006). After a restore it re-imports on its own: each anime page refetches on its first view, lists and franchises on their next request, and search finds an anime again once its page has been reopened.
+- Catalog data is in the dump (ADR 0026): `anime_source_snapshot`, `anime_relation_node` and `anime_list_page` are kept for good, so a restore needs no AniList request to get the catalogue back. Cast tables (ADR 0025) are never excluded either. The cost is a larger dump: the first run after ADR 0026 records its size here (size: not measured yet); above 1 GB (60 days of artifacts), revisit. Keeping AniList data in backups is the "backup" use AniList's terms forbid, part of the risk the owner accepted (ADR 0006, ADR 0026). If AniList refuses us, run the runbook below, then one backup and delete the older artifacts.
 - The data of the short-lived auth tables (`auth_rate_limit`, `auth_token`, `auth_username_hold`) is left out too, their schema kept (ADR 0015): the daily cleanup deletes their rows within about a day, and a 60-day backup must not keep them. After a restore, every pending verification and password-reset link is dead (members ask for a new one), rate-limit counters start from zero and username holds are released. Never-verified `app_user` rows and expired `auth_session` rows are not left out: they stay in each dump for its 60 days.
 - The repo is public: anyone can read the run logs and download the artifact. A dump is only as private as the age private key, which Farouk alone holds, outside GitHub and Railway; losing it makes every dump unreadable. The job logs only the encrypted size and masks the proxy host, port and password; it passes them to pg_dump as `PG*` variables, never on a command line.
 - Secrets (Settings → Environments → `db-backup`): `BACKUP_DATABASE_URL`, Railway's Postgres `DATABASE_PUBLIC_URL` with the `backup_reader` user and password in place of `postgres`; `BACKUP_AGE_PUBLIC_KEY`, the `age1…` line printed by `age-keygen -y <private key file>`. Plain `age-keygen` keys only: the runner's apt `age` cannot encrypt to post-quantum (`age1pq…`) or plugin keys, and the job refuses them. The URL must have no query string and no `%`: the job sets `sslmode` itself, and does not decode percent-encoding.
@@ -150,8 +150,38 @@ Restore a dump into a throwaway local database, never production. **Tested 2026-
 1. `gh run list --workflow db-backup.yml --status success --limit 5`, then `gh run download <run-id> -n db-backup -D backup` (or download `db-backup` from the run page and unzip it).
 2. `age -d -i <private key file> -o backup/otakuleague.dump backup/otakuleague-<stamp>.dump.age`. Keep the plaintext out of synced folders. The identity file must hold only the `AGE-SECRET-KEY-1…` line: a line with the `age1…` public key makes age fail ("apparent recipient found in identities file").
 3. `pnpm db:up` (Postgres 18, as production), then `docker compose exec -T db createdb -U otakuleague restore_drill` and `docker compose exec -T db pg_restore --no-owner --no-privileges -U otakuleague -d restore_drill < backup/otakuleague.dump` (user: `POSTGRES_USER` from `.env`). It should print no `error:` line.
-4. `docker compose exec -T db psql -U otakuleague -d restore_drill -tAc 'select count(*) from anime'` returns a non-zero count close to production's; `anime_source_snapshot`, `auth_rate_limit`, `auth_token` and `auth_username_hold` are empty on purpose.
+4. `docker compose exec -T db psql -U otakuleague -d restore_drill -tAc 'select count(*) from anime'` returns a non-zero count close to production's, and so does `anime_source_snapshot` (catalog data is backed up since ADR 0026); `auth_rate_limit`, `auth_token` and `auth_username_hold` are empty on purpose.
 5. `docker compose exec -T db dropdb -U otakuleague restore_drill`, `rm -r backup`, and replace "Not yet tested" with the date.
+
+## "AniList refuses us" runbook (ADR 0026, decision 5)
+
+Emergency option, in order. Run the SQL in `psql` through the TCP proxy, statement by statement, each block in a transaction that ends with `ROLLBACK` first: check the counts, then run it again with `COMMIT`. Not yet run on the dev database (ADR 0026 asks for one run in the purge-removal PR: tick here with the date once done).
+
+1. Set `ANIME_SOURCE_ANILIST_ENABLED=false` and restart the API: no AniList call, everything it stored is hidden from every response, nothing is deleted.
+2. Release never-imported identities with the identity runbook of ADR 0016 (OTA-192 addendum) without a time window, then:
+   ```sql
+   DELETE FROM "anime_list_page";
+   ```
+3. AniList-only tables:
+   ```sql
+   DELETE FROM "anime_relation_node";
+   ```
+   Skip this block until ADR 0025's cast migration has shipped (the tables do not exist before; a failing statement would abort the whole block). Deleting these rows removes every link by cascade:
+   ```sql
+   DELETE FROM "person";
+   DELETE FROM "character";
+   DELETE FROM "anime_cast_fill";
+   ```
+4. AniList snapshots, and the anime and identities that watchlists hold, are a re-decision (ADR 0006 Status), not part of this list.
+5. Lighter variant, if AniList only asks us to limit retention (the old purge as SQL, `<N>` days; cast links go with their anime):
+   ```sql
+   DELETE FROM "anime" a
+   WHERE a."last_viewed_at" < now() - interval '<N> days'
+     AND NOT EXISTS (SELECT 1 FROM "watchlist_entry" w WHERE w."anime_id" = a."id");
+   DELETE FROM "anime_relation_node" WHERE "last_used_at" < now() - interval '<N> days';
+   DELETE FROM "anime_list_page" WHERE "fetched_at" < now() - interval '<N> days';
+   ```
+6. Run the backup once after the cleanup, then delete the older `db-backup` artifacts: each holds AniList data for up to 60 days.
 
 ## Restore
 

@@ -63,7 +63,7 @@ function errorKind(error: unknown): string {
 }
 
 /**
- * Runs the auth cleanup a minute after boot, then daily (ADR 0015), like AnimePurgeScheduler:
+ * Runs the auth cleanup a minute after boot, then daily (ADR 0015):
  * an in-process timer, not a Railway cron. The timers never keep the process alive; a pass
  * still running joins the next start instead of doubling it. On shutdown the pass skips its
  * remaining steps and is awaited, so no delete outlives the database connection. A failing

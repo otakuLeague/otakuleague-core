@@ -239,7 +239,7 @@ describe('GET /anime/search', () => {
     });
   });
 
-  it('is not a view: the 30-day purge clock does not move', async () => {
+  it('is not a view: the last-viewed time does not move', async () => {
     await ok({ q: 'death note' });
 
     const anime = await prisma.anime.findUnique({
