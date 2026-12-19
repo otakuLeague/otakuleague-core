@@ -72,3 +72,39 @@ export const ANILIST_LIST_QUERY = `query ListPage($page: Int, $perPage: Int, $so
     }
   }
 }`;
+
+/** AniList's `perPage` maximum on `Media.characters` and `Media.staff` (ADR 0025): assumed; checked live before slice 1 merges (ADR 0025 gate). */
+export const CAST_PAGE_SIZE = 25;
+
+/**
+ * ADR 0025: one page of an anime's characters with one language's voice actors, and/or one
+ * page of its staff. `@include` switches pick the parts: the first Japanese call of an anime
+ * carries both, every other call one. `isAdult` rides along so an adult answer is refused.
+ * Descriptions, alternative names and spoiler names are deliberately not asked for.
+ */
+export const ANILIST_CAST_QUERY = `query CastPage($id: Int, $page: Int, $perPage: Int, $language: StaffLanguage, $withCharacters: Boolean!, $withStaff: Boolean!) {
+  Media(id: $id, type: ANIME) {
+    id
+    isAdult
+    siteUrl
+    characters(page: $page, perPage: $perPage, sort: [ROLE, RELEVANCE, ID]) @include(if: $withCharacters) {
+      pageInfo { hasNextPage }
+      edges {
+        role
+        node { id name { full native } image { large } favourites }
+        voiceActorRoles(language: $language, sort: [RELEVANCE, ID]) {
+          roleNotes
+          dubGroup
+          voiceActor { id name { full native } image { large } favourites }
+        }
+      }
+    }
+    staff(page: $page, perPage: $perPage, sort: [RELEVANCE, ID]) @include(if: $withStaff) {
+      pageInfo { hasNextPage }
+      edges {
+        role
+        node { id name { full native } image { large } favourites }
+      }
+    }
+  }
+}`;

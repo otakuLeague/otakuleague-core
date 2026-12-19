@@ -1,0 +1,212 @@
+{
+  "variables": {
+    "id": 16498,
+    "page": 1,
+    "perPage": 25,
+    "language": "JAPANESE",
+    "withCharacters": true,
+    "withStaff": true
+  },
+  "response": {
+    "data": {
+      "Media": {
+        "id": 16498,
+        "isAdult": false,
+        "siteUrl": "https://anilist.co/anime/16498",
+        "characters": {
+          "pageInfo": {
+            "hasNextPage": true
+          },
+          "edges": [
+            {
+              "role": "MAIN",
+              "node": {
+                "id": 40882,
+                "name": {
+                  "full": "Eren Yeager",
+                  "native": "エレン・イェーガー"
+                },
+                "image": {
+                  "large": "https://s4.anilist.co/file/anilistcdn/character/large/c40882-synthetic.jpg"
+                },
+                "favourites": 52000
+              },
+              "voiceActorRoles": [
+                {
+                  "roleNotes": null,
+                  "dubGroup": null,
+                  "voiceActor": {
+                    "id": 95881,
+                    "name": {
+                      "full": "Yuki Kaji",
+                      "native": "梶 裕貴"
+                    },
+                    "image": {
+                      "large": "https://s4.anilist.co/file/anilistcdn/staff/large/s95881-synthetic.jpg"
+                    },
+                    "favourites": 15000
+                  }
+                },
+                {
+                  "roleNotes": "child",
+                  "dubGroup": null,
+                  "voiceActor": {
+                    "id": 95890,
+                    "name": {
+                      "full": "Synthetic Child Actor",
+                      "native": null
+                    },
+                    "image": {
+                      "large": "https://s4.anilist.co/file/anilistcdn/staff/large/s95881-synthetic.jpg"
+                    },
+                    "favourites": 15000
+                  }
+                }
+              ]
+            },
+            {
+              "role": "MAIN",
+              "node": {
+                "id": 40881,
+                "name": {
+                  "full": "Mikasa Ackerman",
+                  "native": "ミカサ・アッカーマン"
+                },
+                "image": {
+                  "large": "https://s4.anilist.co/file/anilistcdn/character/large/c40881-synthetic.jpg"
+                },
+                "favourites": 61000
+              },
+              "voiceActorRoles": [
+                {
+                  "roleNotes": null,
+                  "dubGroup": null,
+                  "voiceActor": {
+                    "id": 95882,
+                    "name": {
+                      "full": "Yui Ishikawa",
+                      "native": "石川 由依"
+                    },
+                    "image": {
+                      "large": "https://s4.anilist.co/file/anilistcdn/staff/large/s95882-synthetic.jpg"
+                    },
+                    "favourites": 12000
+                  }
+                }
+              ]
+            },
+            {
+              "role": "SUPPORTING",
+              "node": {
+                "id": 46494,
+                "name": {
+                  "full": "Hange Zoe",
+                  "native": "ハンジ・ゾエ"
+                },
+                "image": {
+                  "large": "https://s4.anilist.co/file/anilistcdn/character/large/c46494-synthetic.jpg"
+                },
+                "favourites": 9000
+              },
+              "voiceActorRoles": [
+                {
+                  "roleNotes": null,
+                  "dubGroup": null,
+                  "voiceActor": {
+                    "id": 95883,
+                    "name": {
+                      "full": "Romi Park",
+                      "native": "朴 璐美"
+                    },
+                    "image": {
+                      "large": "https://s4.anilist.co/file/anilistcdn/staff/large/s95883-synthetic.jpg"
+                    },
+                    "favourites": 7000
+                  }
+                }
+              ]
+            },
+            {
+              "role": "BACKGROUND",
+              "node": {
+                "id": 99001,
+                "name": {
+                  "full": "Synthetic Soldier",
+                  "native": null
+                },
+                "image": {
+                  "large": null
+                },
+                "favourites": null
+              },
+              "voiceActorRoles": []
+            }
+          ]
+        },
+        "staff": {
+          "pageInfo": {
+            "hasNextPage": true
+          },
+          "edges": [
+            {
+              "role": "Original Creator",
+              "node": {
+                "id": 96001,
+                "name": {
+                  "full": "Hajime Isayama",
+                  "native": "諫山 創"
+                },
+                "image": {
+                  "large": "https://s4.anilist.co/file/anilistcdn/staff/large/s96001-synthetic.jpg"
+                },
+                "favourites": 3000
+              }
+            },
+            {
+              "role": "Director",
+              "node": {
+                "id": 96002,
+                "name": {
+                  "full": "Tetsuro Araki",
+                  "native": "荒木 哲郎"
+                },
+                "image": {
+                  "large": "https://s4.anilist.co/file/anilistcdn/staff/large/s96002-synthetic.jpg"
+                },
+                "favourites": 1500
+              }
+            },
+            {
+              "role": "Episode Director (eps 1, 5)",
+              "node": {
+                "id": 96003,
+                "name": {
+                  "full": "Synthetic Director",
+                  "native": "合成 監督"
+                },
+                "image": {
+                  "large": "https://s4.anilist.co/file/anilistcdn/staff/large/s96003-synthetic.jpg"
+                },
+                "favourites": null
+              }
+            },
+            {
+              "role": "Key Animation (ep 3)",
+              "node": {
+                "id": 96004,
+                "name": {
+                  "full": "Synthetic Animator",
+                  "native": null
+                },
+                "image": {
+                  "large": "https://s4.anilist.co/file/anilistcdn/staff/large/s96004-synthetic.jpg"
+                },
+                "favourites": 12
+              }
+            }
+          ]
+        }
+      }
+    }
+  }
+}
