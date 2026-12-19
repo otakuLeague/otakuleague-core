@@ -11,6 +11,7 @@ Tokens live in `apps/web/app/styles/tokens.css`; the glass utility in `component
 | Something leaves | `--ease-exit` (gentle, symmetric) | `--dur-exit` (150 ms) | menu closing, toast dismissed |
 | Something already on screen moves | `--ease-move` (ease-in-out) | `--dur-move` (250 ms) | active-tab indicator, sticky bar sliding in, drawer |
 | A playful reward | `--ease-spring` (≈7 % overshoot) | `--dur-spring` (450 ms) | XP gained, level-up badge, "added to list" check |
+| Ambient loops only | `--ease-ambient` (sine in-out) | `--dur-ambient` (3200 ms), `alternate infinite` | error-page mascot float (OTA-213); gated by `prefers-reduced-motion: no-preference` |
 
 - Exits are shorter than entrances: nobody watches a thing leave.
 - No `ease-in` on UI: it delays the moment the user is looking at.

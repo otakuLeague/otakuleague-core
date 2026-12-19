@@ -6,6 +6,7 @@ import {
   type VisitorKey,
 } from '../common/api-caller';
 import type { NormalisedIdentifier } from './credential-rules';
+import type { EmailBudgetPool, UtcDay } from './email-budget-rules';
 
 const MINUTE_MS = 60_000;
 const HOUR_MS = 60 * MINUTE_MS;
@@ -89,8 +90,11 @@ export type PerIpRoute = keyof typeof PER_IP_LIMITS;
 
 export type AccountRoute = keyof typeof ACCOUNT_LIMITS;
 
-/** Every account route is a per-IP route too, so `password-change` is in here through PerIpRoute. */
-export type AuthRateLimitRoute = 'sign-in' | PerIpRoute;
+/**
+ * Every account route is a per-IP route too, so `password-change` is in here through PerIpRoute.
+ * `email-budget` keys the auth email budget's counters (ADR 0020 Addendum OTA-225).
+ */
+export type AuthRateLimitRoute = 'sign-in' | 'email-budget' | PerIpRoute;
 
 export type RateLimitScope = keyof ScopeParts;
 
@@ -117,6 +121,9 @@ interface ScopeParts {
   readonly ipv6Site: readonly [Ipv6SiteKey];
   /** The user id of the asking session, never a value from the request. */
   readonly account: readonly [string];
+  /** The email budget: mails to one stored address, and one pool's mails on one UTC day. */
+  readonly address: readonly [NormalisedIdentifier];
+  readonly global: readonly [EmailBudgetPool, UtcDay];
 }
 
 declare const rateLimitKeyBrand: unique symbol;

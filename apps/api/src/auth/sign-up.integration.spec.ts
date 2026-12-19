@@ -278,7 +278,8 @@ describe('POST /auth/sign-up', () => {
     expect(await prisma.usernameHold.findMany()).toEqual([
       { usernameKey: 'frieren', expiresAt: at(DAY) },
     ]);
-    expect(await prisma.authRateLimit.count()).toBe(1);
+    // The per-IP counter and the email budget's two (address, sign-up pool; OTA-225).
+    expect(await prisma.authRateLimit.count()).toBe(3);
     expect(await hasher.verify(PASSWORD, user.passwordHash)).toBe('match');
   });
 
@@ -679,8 +680,8 @@ describe('POST /auth/sign-up', () => {
     expect(refusedAt48.headers['cache-control']).toBe('no-store');
     expect(argon2.derives).toBe(1);
     expect(await prisma.user.count()).toBe(1);
-    // Seven /64 counters and one counter for the whole site.
-    expect(await prisma.authRateLimit.count()).toBe(8);
+    // Seven /64 counters, one for the whole site, and the one mail's two budget counters.
+    expect(await prisma.authRateLimit.count()).toBe(10);
 
     await signUp(
       { ...SIGN_UP, username: 'Himmel', email: 'himmel@example.test' },
@@ -691,7 +692,8 @@ describe('POST /auth/sign-up', () => {
       from(OTHER_IP),
     ).expect(202);
     expect(argon2.derives).toBe(3);
-    expect(await prisma.authRateLimit.count()).toBe(11);
+    // Plus a /64, a site, an IPv4 and two new addresses' budget counters.
+    expect(await prisma.authRateLimit.count()).toBe(15);
   });
 
   it('answers 403 SIGN_UP_CLOSED and writes nothing while no email can be sent (ADR 0020 N5)', async () => {

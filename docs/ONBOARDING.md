@@ -41,8 +41,8 @@ Linear ticket (OTA-123)
    - Deploy order: a warning, never a failure. Web (Vercel) and API (Railway) deploy separately, so a PR that changes both and touches the contract should be backward compatible, or split with the API first ([script](../scripts/deploy-order.mjs)).
 
    A separate workflow, Screenshots ([screenshots.yml](../.github/workflows/screenshots.yml)), runs only when `apps/web`, `apps/api`, `packages/shared-types` or `scripts/screenshots` change. It posts real pages as images in one PR comment ([ADR 0013](decisions/0013-pr-screenshots.md)).
-5. **Review.** One review pass before merge (the `/ship` skill runs it). The reviewer is never the model that wrote the code.
-6. **Merge.** Farouk merges, or the `Autopilot merge` workflow squash-merges a PR labelled `automerge`, or a ready-for-review `autopilot` PR whose checklist is fully ticked (OTA-176), once checks are green. It never merges a PR that touches the merge gate (`.github/autopilot-protected-paths`, any workflow or action under `.github/`); migrations, dependencies and `.claude/` changes merge once the Fable reviews pass (OTA-202). See [AUTOPILOT.md](AUTOPILOT.md).
+5. **Review.** One review pass before merge (the `/ship` skill runs it). The reviewer is a fresh agent that never saw the build session.
+6. **Merge.** Farouk merges, or the `Autopilot merge` workflow squash-merges a PR labelled `automerge`, or a ready-for-review `autopilot` PR whose checklist is fully ticked (OTA-176), once checks are green. It never merges a PR that touches the merge gate (`.github/autopilot-protected-paths`, any workflow or action under `.github/`); migrations, dependencies and `.claude/` changes merge once the reviews pass (OTA-202; Opus since OTA-229). See [AUTOPILOT.md](AUTOPILOT.md).
 7. **Beta.** A merge to `main` deploys the web to Vercel and the API to Railway, to https://beta.otakuleague.com. If a watched path changed, Railway builds the API after green checks, runs `prisma migrate deploy`, and the new container must answer `/health` before it takes traffic. Details: [deploy.md](deploy.md) and [deploy-vercel.md](deploy-vercel.md).
 8. **Production.** The DNS cutover of otakuleague.com is OTA-149 (no fixed date: Farouk decides, [ROADMAP.md](ROADMAP.md)). The beta is `noindex` until then.
 
@@ -61,7 +61,7 @@ Linear ticket (OTA-123)
 | `apps/api/prisma/` | `schema.prisma` and `migrations/` |
 | `apps/web/app/` | Next.js routes (`anime`, `season`, `faq`, `privacy`, `terms`, `hikari`, ...) and global styles |
 | `apps/web/src/` | Client and shared web code by feature (`anime`, `browse`, `home`, `legal`, `shell`, `seo`, `observability`) |
-| `apps/web/src/api/client.ts` | `apiClient()`: the only place the web makes network calls (ESLint blocks the rest) |
+| `apps/web/src/api/client.ts` | `createApiClient()`: the only place the web makes network calls (ESLint blocks the rest); server code gets the app-wide `apiClient()` from `src/api/server-client.ts` (server-only) |
 | `apps/web/app/styles/tokens.css` | Design tokens |
 | `packages/shared-types/` | DTOs, error codes and guards used by both apps |
 | `docs/decisions/` | ADRs: the "why" behind each choice. Read the matching one before changing an area |
@@ -139,7 +139,7 @@ NestJS API on Railway
 
 - It fetches data in the browser and caches it, with loading and error states handled for you.
 - Not adopted yet. [ADR 0017](decisions/0017-browser-data.md) is proposed and describes the plan (OTA-184). Until it is accepted, pages fetch on the server only.
-- Once adopted, browser fetching still goes through `apiClient()`, and defaults live in one `QueryClient` config under `src/api/query/`.
+- Once adopted, browser fetching goes through `browserApiClient()` (built on `createApiClient()` in `client.ts`) to same-origin route handlers, which call `apiClient()` from `src/api/server-client.ts`; defaults live in one `QueryClient` config under `src/api/query/`.
 
 </details>
 

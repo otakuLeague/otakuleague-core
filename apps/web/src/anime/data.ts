@@ -10,8 +10,9 @@ import {
   isAnimeListPage,
 } from '@otakuleague/shared-types';
 import { cache } from 'react';
-import { apiClient, type ApiResult } from '../api/client';
+import type { ApiResult } from '../api/client';
 import { readClientIp } from '../api/client-ip';
+import { apiClient } from '../api/server-client';
 
 // One API call per request for each, shared by the layout, the tab page and generateMetadata.
 // Loaders that can call AniList for a visitor (an import, a cold or stale list page) send the

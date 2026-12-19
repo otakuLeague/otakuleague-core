@@ -8,6 +8,7 @@ import {
 import './styles/tokens.css';
 import './styles/components.css';
 import './styles/shell.css';
+import './styles/errors.css';
 import './globals.css';
 import { SiteFooter } from '../src/shell/site-footer';
 import { SiteHeader } from '../src/shell/site-header';
