@@ -43,10 +43,10 @@ const credit: StaffCredit = {
 };
 const fetchedAt = new Date('2026-12-19T10:00:00Z');
 
-/** What PostgreSQL gives back: the JSON round-tripped. */
+/** What PostgreSQL gives back: the JSON round-tripped, or any value a test hands in. */
 const stored = (
   data: ReturnType<typeof toStaffRow>,
-  entries: Prisma.JsonValue = JSON.parse(JSON.stringify(data.entries)),
+  json: unknown = JSON.parse(JSON.stringify(data.entries)),
 ) =>
   ({
     animeId: 'a',
@@ -55,7 +55,7 @@ const stored = (
     fetchedAt: data.fetchedAt,
     hasNextPage: data.hasNextPage,
     voiceCount: data.voiceCount,
-    entries,
+    entries: json as Prisma.JsonValue,
   }) satisfies AnimeCastPageRow;
 
 describe('anime_cast_page rows', () => {
