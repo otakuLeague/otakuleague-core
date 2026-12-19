@@ -334,7 +334,7 @@ export class AnimeController {
   @ApiOkResponse({
     type: AnimeSlugResolutionSchema,
     description:
-      'Which anime a slug names (any slug of it, any letter case), from the database only: never an import, so it is fast even for a purged anime. The web app redirects to canonicalSlug before rendering.',
+      'Which anime a slug names (any slug of it, any letter case), from the database only: never an import, so it is fast even for an anime not imported yet. The web app redirects to canonicalSlug before rendering.',
   })
   @ApiBadRequestResponse({ description: 'Not a well-formed slug.' })
   @ApiNotFoundResponse({

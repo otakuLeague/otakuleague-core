@@ -18,7 +18,7 @@ import { apiClient } from '../api/server-client';
 // Loaders that can call AniList for a visitor (an import, a cold or stale list page) send the
 // visitor's IP (ADR 0019); the others never read request headers.
 
-/** Which anime a slug names: database only on the API side, fast even for a purged anime. */
+/** Which anime a slug names: database only on the API side, fast even for an anime not imported yet. */
 export const resolveAnimeSlug = cache(
   (slug: string): Promise<ApiResult<AnimeSlugResolution>> =>
     apiClient().call(`/anime/slugs/${encodeURIComponent(slug)}/resolve`),

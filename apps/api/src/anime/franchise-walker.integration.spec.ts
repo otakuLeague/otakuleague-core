@@ -20,7 +20,7 @@ import { Clock } from '../common/clock-and-random.module';
 import { PrismaService } from '../prisma/prisma.service';
 import { createTestApp } from '../testing/test-app';
 import { truncateAllTables } from '../testing/test-database';
-import { DAY_MS, PURGE_AFTER_MS } from './cache-ttl';
+import { DAY_MS } from './cache-ttl';
 import { FranchiseWalker, relationsKey } from './franchise-walker.service';
 import {
   BACKOFF_MAX_MS,
@@ -406,13 +406,12 @@ describe('FranchiseWalker', () => {
     });
   });
 
-  it('purges rows no franchise view used for 30 days', async () => {
+  it('keeps rows no franchise view used for 30 days (ADR 0026)', async () => {
     await walker.walk(121);
-    clock.advance(PURGE_AFTER_MS + 1);
+    clock.advance(31 * DAY_MS);
     await walker.walk(5114);
 
-    expect(await walker.purgeUnused()).toBe(2);
-    expect(await storedIds()).toEqual([5114]);
+    expect(await storedIds()).toEqual(expect.arrayContaining([121, 5114]));
   });
 
   describe('GET /anime/slugs/:slug/franchise', () => {

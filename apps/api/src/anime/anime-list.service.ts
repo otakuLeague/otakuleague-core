@@ -19,7 +19,6 @@ import {
 import { ApiException } from '../common/api.exception';
 import { Clock } from '../common/clock-and-random.module';
 import { PrismaService } from '../prisma/prisma.service';
-import { PURGE_AFTER_MS } from './cache-ttl';
 import { AnimeSlugClaimService } from './anime-slug-claim.service';
 import { findImportedAnilistIds } from './imported-anime';
 import { LIST_FETCH_REFILL_MS, ListFetchLimits } from './list-fetch-limits';
@@ -134,15 +133,6 @@ export class AnimeListService implements OnModuleDestroy {
   async onModuleDestroy(): Promise<void> {
     this.stopping = true;
     await this.settle();
-  }
-
-  /** ADR 0016: pages nobody refreshed for 30 days (a page being read is refreshed long before). */
-  async purgeStale(): Promise<number> {
-    const cutoff = new Date(this.clock.now().getTime() - PURGE_AFTER_MS);
-    const { count } = await this.prisma.animeListPage.deleteMany({
-      where: { fetchedAt: { lt: cutoff } },
-    });
-    return count;
   }
 
   async getList(

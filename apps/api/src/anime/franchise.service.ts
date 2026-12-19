@@ -21,7 +21,7 @@ import { SourceBackoff } from './source-backoff';
 import { anilistImageUrl } from './sources/parse';
 import { AnimeSourceSettings } from './sources/source-settings';
 
-/** last_used_at only drives the 30-day purge: one write per hour per row is plenty. */
+/** last_used_at marks who still reads a node (ADR 0026, nothing deletes by it): one write per hour per row is plenty. */
 const USE_WRITE_INTERVAL_MS = 60 * 60 * 1000;
 
 const UNAVAILABLE: AnimeFranchise = {

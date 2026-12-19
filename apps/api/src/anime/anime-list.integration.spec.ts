@@ -623,28 +623,25 @@ describe('GET /anime/lists/:kind', () => {
     expect(await prisma.animeListPage.count()).toBe(0);
   });
 
-  it('purges pages not refreshed for 30 days, and only those', async () => {
-    const day = 24 * HOUR_MS;
-    await prisma.animeListPage.createMany({
-      data: [
-        { page: 1, age: 31 },
-        { page: 2, age: 30 },
-        { page: 3, age: 29 },
-      ].map(({ page, age }) => ({
+  it('still serves a page older than 30 days and refreshes it (ADR 0026)', async () => {
+    const stored = new Date(clock.now().getTime() - 31 * 24 * HOUR_MS);
+    await prisma.animeListPage.create({
+      data: {
         listKey: 'top',
-        page,
-        fetchedAt: new Date(clock.now().getTime() - age * day),
+        page: 1,
+        fetchedAt: stored,
         hasNextPage: true,
         entries: [],
-      })),
+      },
     });
 
-    expect(await lists.purgeStale()).toBe(1);
+    expect((await list('/anime/lists/top')).freshness).toBe('stale');
+    await lists.settle();
+
+    expect(await prisma.animeListPage.count()).toBe(1);
     expect(
-      (await prisma.animeListPage.findMany({ orderBy: { page: 'asc' } })).map(
-        ({ page }) => page,
-      ),
-    ).toEqual([2, 3]);
+      (await prisma.animeListPage.findFirstOrThrow()).fetchedAt.getTime(),
+    ).toBeGreaterThan(stored.getTime());
   });
 
   it('treats a stored page that no longer validates as missing', async () => {
@@ -917,7 +914,7 @@ describe('GET /anime/lists/:kind', () => {
       ]);
     });
 
-    it('goes back to false when the anime is purged, the slug unchanged', async () => {
+    it('goes back to false when the anime is deleted, the slug unchanged', async () => {
       answer = twoEntries;
       const animeId = await importAnime(1);
       expect(flags(await list('/anime/lists/top'))[0]).toEqual([

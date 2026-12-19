@@ -9,7 +9,7 @@ OTA-98 builds search: a fan types whatever they call a show (English, romaji, Ja
 Constraints that shape the decision:
 
 - Titles live in `anime_source_snapshot`, one row per anime and source: `title_english`, `title_romaji`, `title_native` and a `synonyms` array (ADR 0006). A source that is switched off must disappear from results without deleting data.
-- The database is a cache of what visitors opened, purged after 30 days without a view (ADR 0006). It can never hold more than AniList's whole anime catalogue. Assumption used for sizing: about 20,000 anime, so about 120,000 titles at 6 per anime. A realistic first year is a few thousand anime.
+- The database is a cache of what visitors opened, purged after 30 days without a view (ADR 0006). It can never hold more than AniList's whole anime catalogue. Assumption used for sizing: about 20,000 anime, so about 120,000 titles at 6 per anime. A realistic first year is a few thousand anime. *Superseded by [ADR 0026](0026-keep-catalog-data.md): kept for good, no purge.*
 - Stack rule: PostgreSQL only; no search engine, Redis or queue before a measured need.
 - ADR 0007 left abbreviations ("AoT", "SnK") to search: they are AniList synonyms, not slugs.
 

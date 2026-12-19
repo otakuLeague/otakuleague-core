@@ -17,7 +17,7 @@ import { Clock, Random } from '../common/clock-and-random.module';
 import { Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { mergeAnime, SOURCE_PRIORITY, type StoredAnime } from './anime.merge';
-import { PURGE_AFTER_MS, refreshTtlMs } from './cache-ttl';
+import { refreshTtlMs } from './cache-ttl';
 import {
   ANIME_WITH_DATA,
   DB_DATA_SOURCE,
@@ -49,7 +49,6 @@ import { backoffKey, SourceBackoff } from './source-backoff';
 
 export const ANIME_SOURCE_ADAPTERS = Symbol('ANIME_SOURCE_ADAPTERS');
 
-const PURGE_BATCH = 1_000;
 /** Concurrent imports racing for the same id or slug: each lost race costs one attempt. */
 const STORE_ATTEMPTS = 3;
 const LIMIT_WARN_INTERVAL_MS = 60_000;
@@ -226,33 +225,6 @@ export class AnimeImportService implements OnModuleDestroy {
         ),
       ),
     );
-  }
-
-  /**
-   * ADR 0006: delete what nobody opened for 30 days and no member lists (ADR 0022: in the
-   * read too, or a full batch of listed anime would loop forever), in batches so a mass expiry never holds
-   * one long transaction. Returns the number of anime deleted.
-   */
-  async purgeUnviewed(batchSize = PURGE_BATCH): Promise<number> {
-    const cutoff = new Date(this.clock.now().getTime() - PURGE_AFTER_MS);
-    let total = 0;
-    for (;;) {
-      const batch = await this.prisma.anime.findMany({
-        where: { lastViewedAt: { lt: cutoff }, watchlistEntries: { none: {} } },
-        select: { id: true },
-        take: batchSize,
-      });
-      if (batch.length === 0) return total;
-      const { count } = await this.prisma.anime.deleteMany({
-        where: {
-          id: { in: batch.map(({ id }) => id) },
-          lastViewedAt: { lt: cutoff },
-          watchlistEntries: { none: {} },
-        },
-      });
-      total += count;
-      if (batch.length < batchSize) return total;
-    }
   }
 
   async loadStored(animeId: string): Promise<StoredAnime | null> {
@@ -493,7 +465,7 @@ export class AnimeImportService implements OnModuleDestroy {
     try {
       await this.store(adapter, result.snapshot, anime.id);
     } catch (error) {
-      // Purged while this refresh ran: nothing left to refresh.
+      // Deleted while this refresh ran: nothing left to refresh.
       if (isPrismaError(error, 'P2003')) return 'skipped';
       throw error;
     }
@@ -505,7 +477,7 @@ export class AnimeImportService implements OnModuleDestroy {
    * the source's own id points to, or a new one; other ids are linked only when free, and a
    * conflict is flagged, never resolved by moving the id (ADR 0006). Another process importing
    * the same anime at once makes the insert of the own id fail (P2002): the retry then finds
-   * that anime; so does a slug taken by a concurrent import (ADR 0007). A purge deleting it
+   * that anime; so does a slug taken by a concurrent import (ADR 0007). An adult-flag deletion of it
    * mid-way (P2003) is retried too. Marks the AniList identity imported
    * (`imported_at`, set once) in the same transaction (OTA-192).
    */

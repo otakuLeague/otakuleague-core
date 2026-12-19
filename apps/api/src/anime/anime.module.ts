@@ -1,10 +1,4 @@
-import {
-  Injectable,
-  Logger,
-  Module,
-  type OnModuleDestroy,
-  type OnModuleInit,
-} from '@nestjs/common';
+import { Module } from '@nestjs/common';
 import { PrismaModule } from '../prisma/prisma.module';
 import {
   ANIME_SOURCE_ADAPTERS,
@@ -29,61 +23,6 @@ import {
   EnvironmentAnimeSourceSettings,
 } from './sources/source-settings';
 import { VisitorSweepScheduler } from './visitor-sweep.scheduler';
-
-const PURGE_INTERVAL_MS = 24 * 60 * 60 * 1000;
-const FIRST_PURGE_DELAY_MS = 60 * 1000;
-
-/**
- * Runs the 30-day cache purge a minute after boot, then daily (ADR 0006): a process restarted
- * more often than daily still purges. The timers never keep the process alive.
- */
-@Injectable()
-export class AnimePurgeScheduler implements OnModuleInit, OnModuleDestroy {
-  private readonly logger = new Logger(AnimePurgeScheduler.name);
-  private timers: NodeJS.Timeout[] = [];
-
-  constructor(
-    private readonly importer: AnimeImportService,
-    private readonly walker: FranchiseWalker,
-    private readonly lists: AnimeListService,
-  ) {}
-
-  onModuleInit(): void {
-    this.timers = [
-      setTimeout(() => this.purge(), FIRST_PURGE_DELAY_MS).unref(),
-      setInterval(() => this.purge(), PURGE_INTERVAL_MS).unref(),
-    ];
-  }
-
-  onModuleDestroy(): void {
-    for (const timer of this.timers) clearTimeout(timer);
-  }
-
-  private purge(): void {
-    this.importer
-      .purgeUnviewed()
-      .then((count) =>
-        this.logger.log(`Purged ${count} anime not opened for 30 days`),
-      )
-      .catch((error: unknown) =>
-        this.logger.warn(`Purge failed: ${String(error)}`),
-      );
-    this.walker
-      .purgeUnused()
-      .then((count) =>
-        this.logger.log(`Purged ${count} unused franchise entries`),
-      )
-      .catch((error: unknown) =>
-        this.logger.warn(`Franchise purge failed: ${String(error)}`),
-      );
-    this.lists
-      .purgeStale()
-      .then((count) => this.logger.log(`Purged ${count} stale list pages`))
-      .catch((error: unknown) =>
-        this.logger.warn(`List page purge failed: ${String(error)}`),
-      );
-  }
-}
 
 @Module({
   imports: [PrismaModule],
@@ -112,7 +51,6 @@ export class AnimePurgeScheduler implements OnModuleInit, OnModuleDestroy {
     ListFetchLimits,
     SearchLimits,
     AnimeFranchiseService,
-    AnimePurgeScheduler,
     VisitorSweepScheduler,
   ],
 })
