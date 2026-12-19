@@ -259,8 +259,8 @@ export interface CastRequest {
 
 /** Each part is null when it was not asked for. */
 export interface CastPage {
-  /** The anime's AniList page (https anilist.co), null when AniList sent none usable. */
-  readonly siteUrl: string | null;
+  /** The anime's AniList page, built from its id (attribution link). */
+  readonly siteUrl: string;
   readonly characters: CastBlock<CastCharacter> | null;
   readonly staff: CastBlock<StaffCredit> | null;
 }

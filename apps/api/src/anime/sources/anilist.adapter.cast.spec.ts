@@ -113,7 +113,7 @@ describe('AniListAdapter.fetchCastPage', () => {
     expect(result).toEqual({
       kind: 'found',
       page: {
-        siteUrl: null,
+        siteUrl: 'https://anilist.co/anime/7',
         characters: { entries: [], hasNextPage: false },
         staff: null,
       },

@@ -86,7 +86,6 @@ export const ANILIST_CAST_QUERY = `query CastPage($id: Int, $page: Int, $perPage
   Media(id: $id, type: ANIME) {
     id
     isAdult
-    siteUrl
     characters(page: $page, perPage: $perPage, sort: [ROLE, RELEVANCE, ID]) @include(if: $withCharacters) {
       pageInfo { hasNextPage }
       edges {

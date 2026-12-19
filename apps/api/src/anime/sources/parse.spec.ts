@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
+  boundedPlainText,
+  int4Count,
   anilistImageUrl,
   boundedNames,
   countryCode,
@@ -329,5 +331,32 @@ describe('boundedNames', () => {
     expect(
       boundedNames(['A\u202EB', 'AB', 'C\u001B\u200BD', 'E\u00ADF']),
     ).toEqual(['AB', 'CD', 'EF']);
+  });
+});
+
+describe('boundedPlainText', () => {
+  it('strips control, newline, bidi and zero-width characters, then trims and bounds', () => {
+    expect(boundedPlainText('\u202E abc\u200B\n')).toBe('abc');
+    expect(boundedPlainText('a'.repeat(400))).toHaveLength(300);
+  });
+
+  it('is null for non-strings and text that is empty once stripped', () => {
+    expect(boundedPlainText(12)).toBeNull();
+    expect(boundedPlainText('\u200B\u202E')).toBeNull();
+    expect(boundedPlainText('   ')).toBeNull();
+  });
+});
+
+describe('int4Count', () => {
+  it('keeps 0 up to the int4 maximum', () => {
+    expect(int4Count(0)).toBe(0);
+    expect(int4Count(2_147_483_647)).toBe(2_147_483_647);
+  });
+
+  it('is null above it, negative, fractional or not a number', () => {
+    expect(int4Count(2_147_483_648)).toBeNull();
+    expect(int4Count(-1)).toBeNull();
+    expect(int4Count(1.5)).toBeNull();
+    expect(int4Count('3')).toBeNull();
   });
 });

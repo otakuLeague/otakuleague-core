@@ -83,11 +83,7 @@ export function hashtags(value: unknown): string[] {
 /** Company names bounded before they are stored: each once, at most 300 characters, first 50. */
 export function boundedNames(values: readonly unknown[]): string[] {
   const names = values
-    .map((value) =>
-      typeof value === 'string'
-        ? boundedText(value.replace(/[\p{Cc}\p{Cf}]/gu, ''))
-        : null,
-    )
+    .map((value) => boundedPlainText(value))
     .filter((name) => name !== null);
   return [...new Set(names)].slice(0, MAX_PRODUCERS);
 }
@@ -135,6 +131,19 @@ export function boundedText(value: unknown): string | null {
   return trimmed === null
     ? null
     : trimmed.slice(0, MAX_TEXT_LENGTH).replace(/\p{Surrogate}/gu, '\uFFFD');
+}
+
+/** `boundedText` without control or format characters (bidi overrides, zero-width, newlines). */
+export function boundedPlainText(value: unknown): string | null {
+  return typeof value === 'string'
+    ? boundedText(value.replace(/[\p{Cc}\p{Cf}]/gu, ''))
+    : null;
+}
+
+/** A count from a source (favourites, members): 0 to the int4 maximum, or null. */
+export function int4Count(value: unknown): number | null {
+  const count = integer(value);
+  return count !== null && count <= MAX_ID ? count : null;
 }
 
 export function boundedTexts(value: unknown): string[] {

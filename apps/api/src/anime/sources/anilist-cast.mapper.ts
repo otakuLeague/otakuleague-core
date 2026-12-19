@@ -3,9 +3,8 @@ import { CHARACTER_ROLES } from '@otakuleague/shared-types';
 import {
   anilistId,
   anilistImageUrl,
-  httpUrl,
-  boundedText,
-  integer,
+  boundedPlainText,
+  int4Count,
   isRecord,
   oneOf,
   record,
@@ -29,14 +28,14 @@ const MAX_VOICE_ROLES_LOOKED_AT = 50;
 function personRef(value: unknown): CharacterRef | null {
   const node = record(value);
   const anilist = anilistId(node.id);
-  const name = boundedText(record(node.name).full);
+  const name = boundedPlainText(record(node.name).full);
   if (anilist === null || name === null) return null;
   return {
     anilistId: anilist,
     name,
-    nativeName: boundedText(record(node.name).native),
+    nativeName: boundedPlainText(record(node.name).native),
     imageUrl: anilistImageUrl(record(node.image).large),
-    favourites: integer(node.favourites),
+    favourites: int4Count(node.favourites),
   };
 }
 
@@ -45,8 +44,8 @@ function castVoice(value: unknown): VoiceCredit | null {
   if (person === null) return null;
   return {
     person,
-    note: boundedText(record(value).roleNotes),
-    dubGroup: boundedText(record(value).dubGroup),
+    note: boundedPlainText(record(value).roleNotes),
+    dubGroup: boundedPlainText(record(value).dubGroup),
   };
 }
 
@@ -55,25 +54,28 @@ function castCharacter(value: unknown): CastCharacter | null {
   const edge = record(value);
   const character = personRef(edge.node);
   const role = oneOf(edge.role, CHARACTER_ROLES);
-  if (character === null || role === null) return null;
-  const roles: unknown[] = Array.isArray(edge.voiceActorRoles)
-    ? edge.voiceActorRoles
-    : [];
-  return {
-    character,
-    role,
-    voices: roles
-      .slice(0, MAX_VOICE_ROLES_LOOKED_AT)
-      .map(castVoice)
-      .filter((voice) => voice !== null)
-      .slice(0, MAX_VOICES_PER_CHARACTER),
-  };
+  // AniList answers "no voice actor in this language" with an empty list (checked live,
+  // ADR 0025 Learnings): a missing list, or entries none of which is usable, is a broken edge.
+  if (
+    character === null ||
+    role === null ||
+    !Array.isArray(edge.voiceActorRoles)
+  ) {
+    return null;
+  }
+  const roles: unknown[] = edge.voiceActorRoles;
+  const voices = roles
+    .slice(0, MAX_VOICE_ROLES_LOOKED_AT)
+    .map(castVoice)
+    .filter((voice) => voice !== null);
+  if (roles.length > 0 && voices.length === 0) return null;
+  return { character, role, voices: voices.slice(0, MAX_VOICES_PER_CHARACTER) };
 }
 
-function staffEdge(value: unknown): StaffCredit | null {
+function staffCredit(value: unknown): StaffCredit | null {
   const edge = record(value);
   const person = personRef(edge.node);
-  const role = boundedText(edge.role);
+  const role = boundedPlainText(edge.role);
   return person === null || role === null ? null : { person, role };
 }
 
@@ -98,13 +100,9 @@ function castBlock<Entry>(
     .map((edge: unknown) => mapEdge(edge))
     .filter((entry) => entry !== null);
   if (edges.length > 0 && entries.length === 0) return null;
+  // An empty page that claims a next one is not a real answer: the filler would walk it.
+  if (edges.length === 0 && hasNextPage) return null;
   return { entries, hasNextPage };
-}
-
-/** The anime's page: https on anilist.co only, else null. */
-function anilistPageUrl(value: unknown): string | null {
-  const url = httpUrl(value);
-  return url !== null && /^https:\/\/anilist\.co\//.test(url) ? url : null;
 }
 
 /**
@@ -124,12 +122,16 @@ export function mapAniListCast(
   const characters = request.withCharacters
     ? castBlock(media.characters, castCharacter)
     : null;
-  const staff = request.withStaff ? castBlock(media.staff, staffEdge) : null;
+  const staff = request.withStaff ? castBlock(media.staff, staffCredit) : null;
   if (
     (request.withCharacters && characters === null) ||
     (request.withStaff && staff === null)
   ) {
     return null;
   }
-  return { siteUrl: anilistPageUrl(media.siteUrl), characters, staff };
+  return {
+    siteUrl: `https://anilist.co/anime/${anilistId}`,
+    characters,
+    staff,
+  };
 }

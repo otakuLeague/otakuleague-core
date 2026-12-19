@@ -20,6 +20,12 @@ const person = (id: number, full: string | null, extra = {}) => ({
   favourites: 10,
   ...extra,
 });
+/** A character edge whose real AniList shape has `voiceActorRoles: []` when nobody is listed. */
+const edge = (role: string, node: unknown, voiceActorRoles: unknown = []) => ({
+  role,
+  node,
+  voiceActorRoles,
+});
 const edges = (list: unknown[], hasNextPage = false) => ({
   pageInfo: { hasNextPage },
   edges: list,
@@ -100,13 +106,39 @@ describe('mapAniListCast', () => {
     });
   });
 
-  it('treats a missing voiceActorRoles as no voice actor', () => {
+  it('drops an edge whose voiceActorRoles is missing or not an array', () => {
     const page = mapAniListCast(
-      dataOf(charactersOf([{ role: 'MAIN', node: person(1, 'Hero') }])),
+      charactersOf([
+        { role: 'MAIN', node: person(1, 'No field') },
+        { role: 'MAIN', node: person(2, 'Not array'), voiceActorRoles: {} },
+        edge('MAIN', person(3, 'Kept')),
+      ]).data,
       charactersOnly,
     );
 
-    expect(page?.characters?.entries[0]?.voices).toEqual([]);
+    expect(page?.characters?.entries.map((c) => c.character.name)).toEqual([
+      'Kept',
+    ]);
+  });
+
+  it('drops an edge whose voice entries are all unusable, and a page of only such edges is null', () => {
+    const unusable = [{ voiceActor: null }, { voiceActor: person(7, null) }];
+    const mixed = mapAniListCast(
+      charactersOf([
+        edge('MAIN', person(1, 'Lost'), unusable),
+        edge('MAIN', person(2, 'Kept')),
+      ]).data,
+      charactersOnly,
+    );
+    const onlyLost = mapAniListCast(
+      charactersOf([edge('MAIN', person(1, 'Lost'), unusable)]).data,
+      charactersOnly,
+    );
+
+    expect(mixed?.characters?.entries.map((c) => c.character.name)).toEqual([
+      'Kept',
+    ]);
+    expect(onlyLost).toBeNull();
   });
 
   it('cuts voice actors at five per character', () => {
@@ -114,11 +146,7 @@ describe('mapAniListCast', () => {
       voiceActor: person(100 + i, `Actor ${i}`),
     }));
     const page = mapAniListCast(
-      dataOf(
-        charactersOf([
-          { role: 'MAIN', node: person(1, 'Hero'), voiceActorRoles: roles },
-        ]),
-      ),
+      dataOf(charactersOf([edge('MAIN', person(1, 'Hero'), roles)])),
       charactersOnly,
     );
 
@@ -129,7 +157,7 @@ describe('mapAniListCast', () => {
     const page = mapAniListCast(
       dataOf(
         charactersOf([
-          { role: 'MAIN', node: person(1, 'Kept') },
+          edge('MAIN', person(1, 'Kept')),
           { role: 'GUEST', node: person(2, 'Unknown role') },
           { role: null, node: person(3, 'No role') },
           { role: 'MAIN', node: person(4, null) },
@@ -154,24 +182,61 @@ describe('mapAniListCast', () => {
             node: person(1, `  ${'x'.repeat(500)}  `, {
               image: { large: 'http://s4.anilist.co/a.jpg' },
             }),
+            voiceActorRoles: [],
           },
           {
             role: 'MAIN',
             node: person(2, 'Elsewhere', {
               image: { large: 'https://evil.example/a.jpg' },
             }),
+            voiceActorRoles: [],
           },
-          { role: 'MAIN', node: person(3, 'Bad count', { favourites: -4 }) },
+          edge('MAIN', person(3, 'Bad count', { favourites: -4 })),
+          edge('MAIN', person(4, 'Huge count', { favourites: 2_147_483_648 })),
         ]),
       ),
       charactersOnly,
     );
-    const [long, elsewhere, bad] = page?.characters?.entries ?? [];
+    const [long, elsewhere, bad, huge] = page?.characters?.entries ?? [];
 
     expect(long?.character.name).toHaveLength(300);
     expect(long?.character.imageUrl).toBeNull();
     expect(elsewhere?.character.imageUrl).toBeNull();
     expect(bad?.character.favourites).toBeNull();
+    expect(huge?.character.favourites).toBeNull();
+  });
+
+  it('strips control and bidi characters from names, notes and staff roles', () => {
+    const dirty = (text: string) => `\u202E${text}\u200B\n`;
+    const page = mapAniListCast(
+      media({
+        characters: edges([
+          edge('MAIN', person(1, dirty('abc')), [
+            {
+              roleNotes: dirty('child'),
+              dubGroup: dirty('Group'),
+              voiceActor: person(7, dirty('Actor')),
+            },
+          ]),
+        ]),
+        staff: edges([
+          { role: dirty('Music'), node: person(2, dirty('Composer')) },
+        ]),
+      }).data,
+      both,
+    );
+    const first = page?.characters?.entries[0];
+
+    expect(first?.character.name).toBe('abc');
+    expect(first?.voices[0]).toMatchObject({
+      note: 'child',
+      dubGroup: 'Group',
+      person: { name: 'Actor' },
+    });
+    expect(page?.staff?.entries[0]).toMatchObject({
+      role: 'Music',
+      person: { name: 'Composer' },
+    });
   });
 
   it('keeps one person on two characters as two credits with the same id', () => {
@@ -229,14 +294,23 @@ describe('mapAniListCast', () => {
     ]);
   });
 
+  it('is null for an empty page that claims a next page', () => {
+    expect(
+      mapAniListCast(
+        media({ characters: edges([], true) }).data,
+        charactersOnly,
+      ),
+    ).toBeNull();
+  });
+
   it('maps an empty cast to an empty page without a next page', () => {
     const page = mapAniListCast(
-      dataOf(media({ characters: edges([]), staff: edges([]) })),
+      media({ characters: edges([]), staff: edges([]) }).data,
       both,
     );
 
     expect(page).toEqual({
-      siteUrl: null,
+      siteUrl: 'https://anilist.co/anime/1',
       characters: { entries: [], hasNextPage: false },
       staff: { entries: [], hasNextPage: false },
     });
@@ -300,19 +374,14 @@ describe('mapAniListCast', () => {
     expect(mapAniListCast(dataOf(castFixture()), both, 999)).toBeNull();
   });
 
-  it('keeps the anime page only when it is https on anilist.co', () => {
-    const page = (siteUrl: unknown) =>
-      mapAniListCast(
-        media({ siteUrl, characters: edges([]) }).data,
-        charactersOnly,
-      )?.siteUrl;
-
-    expect(page('https://anilist.co/anime/1')).toBe(
-      'https://anilist.co/anime/1',
+  it('builds the anime page URL from the requested id, whatever AniList sends', () => {
+    const page = mapAniListCast(
+      media({ siteUrl: 'https://evil.example/', characters: edges([]) }).data,
+      charactersOnly,
+      1,
     );
-    expect(page('http://anilist.co/anime/1')).toBeNull();
-    expect(page('https://anilist.co.evil.example/anime/1')).toBeNull();
-    expect(page(null)).toBeNull();
+
+    expect(page?.siteUrl).toBe('https://anilist.co/anime/1');
   });
 
   it('skips a voice entry without a voice actor and cuts its notes at 300', () => {
@@ -340,18 +409,17 @@ describe('mapAniListCast', () => {
     expect(voices[0]?.dubGroup).toHaveLength(300);
   });
 
-  it('looks at no more than 50 voice entries per character', () => {
+  it('looks at no more than 50 voice entries per character, then drops an edge with none usable', () => {
     const roles = [
       ...Array.from({ length: 50 }, () => ({ voiceActor: null })),
       { voiceActor: person(7, 'Too far down') },
     ];
     const page = mapAniListCast(
-      charactersOf([
-        { role: 'MAIN', node: person(1, 'Hero'), voiceActorRoles: roles },
-      ]).data,
+      charactersOf([edge('MAIN', person(1, 'Hero'), roles)]).data,
       charactersOnly,
     );
 
-    expect(page?.characters?.entries[0]?.voices).toEqual([]);
+    // The usable entry sits past the 50 looked at, so the edge has no usable voice: dropped.
+    expect(page).toBeNull();
   });
 });
