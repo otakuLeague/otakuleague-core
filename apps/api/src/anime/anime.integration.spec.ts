@@ -1166,7 +1166,7 @@ describe('GET /anime/:idSource/:externalId', () => {
     ).body;
     await importer.settle();
 
-    expect(record(body).id).toBeDefined();
+    expect(record(body).kind).toBe('anime');
     expect(anilist.calls).toBeGreaterThan(0);
     expect(await counts()).toEqual({ anime: 1, ids: 2, snapshots: 2 });
     const anime = await prisma.anime.findFirstOrThrow();
