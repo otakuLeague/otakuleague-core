@@ -69,6 +69,7 @@ model Anime {
   snapshots        AnimeSourceSnapshot[]
   // RESTRICT (ADR 0022): the purge skips listed anime; removal deletes their entries first.
   watchlistEntries WatchlistEntry[]
+  castPages        AnimeCastPage[]
 
   @@index([lastViewedAt])
   @@map("anime")
@@ -227,6 +228,27 @@ model AnimeListPage {
 
   @@id([listKey, page])
   @@map("anime_list_page")
+}
+
+// One AniList answer page of an anime's cast (ADR 0025): up to 25 characters with one
+// language's voice actors ("voices:JAPANESE"), or up to 25 staff credits ("staff").
+// Deleted with the anime, and when not refreshed for 30 days. A row whose JSON no longer
+// validates counts as missing.
+// CHECK constraints (migration anime_cast_page): page 1 to 200; part is "staff" or "voices:"
+// and one of the 10 AniList languages; voice_count not negative.
+model AnimeCastPage {
+  animeId     String   @map("anime_id") @db.Uuid
+  anime       Anime    @relation(fields: [animeId], references: [id], onDelete: Cascade)
+  part        String
+  page        Int
+  fetchedAt   DateTime @map("fetched_at") @db.Timestamptz(3)
+  hasNextPage Boolean  @map("has_next_page")
+  // Voice credits in this page; 0 for staff. Lets the language switcher's states be read without the JSON.
+  voiceCount  Int      @map("voice_count")
+  entries     Json
+
+  @@id([animeId, part, page])
+  @@map("anime_cast_page")
 }
 
 // Manual fixes, one per AniList id, shipped as reviewed data migrations; never purged.

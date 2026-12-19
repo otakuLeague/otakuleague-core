@@ -32,6 +32,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { createTestApp, SequentialRandom } from '../testing/test-app';
 import { truncateAllTables } from '../testing/test-database';
 import { AnimeImportService } from './anime-import.service';
+import { purgeStaleCastPages } from './cast/cast.rows';
 import { ImportLimits } from './import-limits';
 import type { VisitorTake } from '../common/visitor-buckets';
 import { AniListAdapter } from './sources/anilist.adapter';
@@ -1157,6 +1158,56 @@ describe('GET /anime/:idSource/:externalId', () => {
     expect(source.body).toMatchObject({ error: { code: 'VALIDATION_FAILED' } });
   });
 
+  describe('cast pages (ADR 0025)', () => {
+    const castRow = (animeId: string) => ({
+      animeId,
+      part: 'staff',
+      page: 1,
+      fetchedAt: clock.now(),
+      hasNextPage: false,
+      voiceCount: 0,
+      entries: [],
+    });
+    const storedAnimeId = async (malId: number) =>
+      (
+        await prisma.animeExternalId.findFirstOrThrow({
+          where: { source: 'MYANIMELIST', externalId: malId },
+        })
+      ).animeId;
+
+    it('deletes the cast pages with an anime the 30-day purge deletes', async () => {
+      await get('/anime/myanimelist/52991').expect(200);
+      await importer.settle();
+      await prisma.animeCastPage.create({
+        data: castRow(await storedAnimeId(52991)),
+      });
+      clock.advance(31 * DAY_MS);
+
+      expect(await importer.purgeUnviewed()).toBe(1);
+
+      expect(await prisma.animeCastPage.count()).toBe(0);
+    });
+
+    it('deletes the cast pages with an anime a source flags adult', async () => {
+      await get('/anime/myanimelist/52991').expect(200);
+      await importer.settle();
+      await prisma.animeCastPage.create({
+        data: castRow(await storedAnimeId(52991)),
+      });
+      const frieren = record(record(fixture('anilist-frieren')).data).Media;
+      aniListByMalId.set(52991, {
+        data: { Media: { ...record(frieren), isAdult: true } },
+      });
+      clock.advance(8 * DAY_MS);
+
+      await get('/anime/myanimelist/52991').expect(200);
+      await importer.settle();
+
+      expect(await prisma.anime.count()).toBe(0);
+      expect(await prisma.animeCastPage.count()).toBe(0);
+    });
+  });
+
   it('purges anime nobody opened for 30 days, and keeps the others', async () => {
     await get('/anime/myanimelist/16498').expect(200);
     await get('/anime/myanimelist/52991').expect(200);
@@ -1241,6 +1292,29 @@ describe('GET /anime/:idSource/:externalId', () => {
 
       expect(await importer.purgeUnviewed()).toBe(1);
       expect(await prisma.anime.count()).toBe(0);
+    });
+
+    it('expires the cast of a listed anime that stays, as the daily purge does (ADR 0025)', async () => {
+      const listed = await animeIdOf(16498);
+      await list(listed);
+      await prisma.animeCastPage.create({
+        data: {
+          animeId: listed,
+          part: 'voices:JAPANESE',
+          page: 1,
+          fetchedAt: clock.now(),
+          hasNextPage: false,
+          voiceCount: 0,
+          entries: [],
+        },
+      });
+      clock.advance(31 * DAY_MS);
+
+      expect(await importer.purgeUnviewed()).toBe(1);
+      await purgeStaleCastPages(prisma, clock.now());
+
+      expect(await prisma.anime.count()).toBe(1);
+      expect(await prisma.animeCastPage.count()).toBe(0);
     });
 
     it('purges past a full batch of listed anime instead of looping on it', async () => {
