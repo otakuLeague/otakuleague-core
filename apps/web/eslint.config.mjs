@@ -19,15 +19,24 @@ const NETWORK_IMPORTS = [
   'undici',
 ].map((name) => ({ name, message: NETWORK_RULE_MESSAGE }));
 
+// Both halves of the client (ADR 0003 OTA-184 addendum): apiClient() lives in server-client.ts, so
+// every gate names both files, and a re-export from either one is caught too.
+const API_CLIENT_MODULES = [
+  '**/api/client',
+  '**/api/client.*',
+  '**/api/server-client',
+  '**/api/server-client.*',
+];
+
 // createApiClient takes any base URL; pages use apiClient(), built from API_BASE_URL.
 const CREATE_API_CLIENT_IMPORT = {
-  group: ['**/api/client', '**/api/client.*'],
+  group: API_CLIENT_MODULES,
   importNames: ['createApiClient'],
   message: 'Use apiClient(); only src/api builds its own client.',
 };
 
 const AUTH_API_CLIENT_IMPORT = {
-  group: ['**/api/client', '**/api/client.*'],
+  group: API_CLIENT_MODULES,
   importNames: ['apiClient', 'createApiClient'],
   message:
     'Auth code calls the API through credentialCall() or sessionCall() (src/auth/credential-call.ts, src/auth/session-call.ts).',
@@ -111,14 +120,15 @@ const RESPONSE_REDIRECT_SELECTORS = syntaxBans(
 );
 
 // Dynamic import gate: import() is invisible to no-restricted-imports and to the selectors above.
-// Inside src/api, import('./client') stays allowed: the client's own folder (its tests reset modules so).
+// Inside src/api, import('./client') and import('./server-client') stay allowed: the client's own
+// folder (its tests reset modules so).
 const DYNAMIC_IMPORT_SELECTORS = syntaxBans([
   [
     'ImportExpression[source.value=/(^|\\u002F)next\\u002F(navigation|dist\\u002F)/]',
     'Import next/navigation statically, so the redirect gate can see it (ADR 0015 Addendum 1f-iii-c).',
   ],
   [
-    'ImportExpression[source.value=/(^|\\u002F)api\\u002Fclient(\\.\\w+)?$/]',
+    'ImportExpression[source.value=/(^|\\u002F)api\\u002F(server-)?client(\\.\\w+)?$/]',
     'Import the API client statically, so the network and auth gates can see it (ADR 0003).',
   ],
   [
