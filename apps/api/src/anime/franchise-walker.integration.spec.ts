@@ -406,12 +406,19 @@ describe('FranchiseWalker', () => {
     });
   });
 
-  it('keeps rows no franchise view used for 30 days (ADR 0026)', async () => {
+  it('keeps rows no franchise view used for 30 days, and refreshes them on use (ADR 0026)', async () => {
     await walker.walk(121);
+    const stored = await storedIds();
     clock.advance(31 * DAY_MS);
-    await walker.walk(5114);
 
-    expect(await storedIds()).toEqual(expect.arrayContaining([121, 5114]));
+    expect(await storedIds()).toEqual(stored);
+    await walker.walk(121);
+
+    expect(await storedIds()).toEqual(stored);
+    const row = await prisma.animeRelationNode.findUniqueOrThrow({
+      where: { anilistId: 121 },
+    });
+    expect(row.fetchedAt).toEqual(clock.now());
   });
 
   describe('GET /anime/slugs/:slug/franchise', () => {

@@ -864,6 +864,7 @@ describe('GET /anime/:idSource/:externalId', () => {
     await get('/anime/myanimelist/16498').expect(200);
     await importer.settle();
     const importedAt = clock.now();
+    clock.advance(31 * DAY_MS);
     await prisma.anime.deleteMany();
 
     expect((await slugsOf(16498)).all).toHaveLength(2);
@@ -1156,10 +1157,13 @@ describe('GET /anime/:idSource/:externalId', () => {
   it('still serves an anime nobody opened for 31 days, and refreshes it on view (ADR 0026)', async () => {
     await get('/anime/myanimelist/16498').expect(200);
     await importer.settle();
+    const importedAt = clock.now();
     anilist.calls = 0;
     clock.advance(31 * DAY_MS);
 
-    const body = (await get('/anime/myanimelist/16498').expect(200)).body;
+    const body: unknown = (
+      await get('/anime/slugs/attack-on-titan').expect(200)
+    ).body;
     await importer.settle();
 
     expect(record(body).id).toBeDefined();
@@ -1167,6 +1171,12 @@ describe('GET /anime/:idSource/:externalId', () => {
     expect(await counts()).toEqual({ anime: 1, ids: 2, snapshots: 2 });
     const anime = await prisma.anime.findFirstOrThrow();
     expect(anime.lastViewedAt).toEqual(clock.now());
+    const anilistSnapshot = await prisma.animeSourceSnapshot.findFirstOrThrow({
+      where: { source: 'ANILIST' },
+    });
+    expect(anilistSnapshot.fetchedAt.getTime()).toBeGreaterThan(
+      importedAt.getTime(),
+    );
   });
 
   describe('watchlist safety (OTA-141, ADR 0022)', () => {

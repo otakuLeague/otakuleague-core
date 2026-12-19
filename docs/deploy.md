@@ -150,7 +150,7 @@ Restore a dump into a throwaway local database, never production. **Tested 2026-
 1. `gh run list --workflow db-backup.yml --status success --limit 5`, then `gh run download <run-id> -n db-backup -D backup` (or download `db-backup` from the run page and unzip it).
 2. `age -d -i <private key file> -o backup/otakuleague.dump backup/otakuleague-<stamp>.dump.age`. Keep the plaintext out of synced folders. The identity file must hold only the `AGE-SECRET-KEY-1…` line: a line with the `age1…` public key makes age fail ("apparent recipient found in identities file").
 3. `pnpm db:up` (Postgres 18, as production), then `docker compose exec -T db createdb -U otakuleague restore_drill` and `docker compose exec -T db pg_restore --no-owner --no-privileges -U otakuleague -d restore_drill < backup/otakuleague.dump` (user: `POSTGRES_USER` from `.env`). It should print no `error:` line.
-4. `docker compose exec -T db psql -U otakuleague -d restore_drill -tAc 'select count(*) from anime'` returns a non-zero count close to production's; `anime_source_snapshot`, `auth_rate_limit`, `auth_token` and `auth_username_hold` are empty on purpose.
+4. `docker compose exec -T db psql -U otakuleague -d restore_drill -tAc 'select count(*) from anime'` returns a non-zero count close to production's, and so does `anime_source_snapshot` (catalog data is backed up since ADR 0026); `auth_rate_limit`, `auth_token` and `auth_username_hold` are empty on purpose.
 5. `docker compose exec -T db dropdb -U otakuleague restore_drill`, `rm -r backup`, and replace "Not yet tested" with the date.
 
 ## "AniList refuses us" runbook (ADR 0026, decision 5)
@@ -165,7 +165,9 @@ Emergency option, in order. Run the SQL in `psql` through the TCP proxy, stateme
 3. AniList-only tables:
    ```sql
    DELETE FROM "anime_relation_node";
-   -- ADR 0025 cast tables, once they exist: deleting these rows removes every link by cascade.
+   ```
+   Skip this block until ADR 0025's cast migration has shipped (the tables do not exist before; a failing statement would abort the whole block). Deleting these rows removes every link by cascade:
+   ```sql
    DELETE FROM "person";
    DELETE FROM "character";
    DELETE FROM "anime_cast_fill";
@@ -177,6 +179,7 @@ Emergency option, in order. Run the SQL in `psql` through the TCP proxy, stateme
    WHERE a."last_viewed_at" < now() - interval '<N> days'
      AND NOT EXISTS (SELECT 1 FROM "watchlist_entry" w WHERE w."anime_id" = a."id");
    DELETE FROM "anime_relation_node" WHERE "last_used_at" < now() - interval '<N> days';
+   DELETE FROM "anime_list_page" WHERE "fetched_at" < now() - interval '<N> days';
    ```
 6. Run the backup once after the cleanup, then delete the older `db-backup` artifacts: each holds AniList data for up to 60 days.
 

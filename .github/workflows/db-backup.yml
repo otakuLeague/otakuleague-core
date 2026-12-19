@@ -83,11 +83,11 @@ jobs:
           mkdir -p "$dir"
           # `-e NAME` copies the value from this step's env, by name only. --log-driver none: the
           # container's stdout (the plaintext dump) is streamed to us but never written to Docker's
-          # log file. PGSSLMODE=require refuses an unencrypted connection. The data of the AniList
-          # and Jikan cache tables is left out (ADR 0006: never a backup of their data; it
-          # re-imports on demand); their schema is kept. The same goes for the short-lived auth
-          # tables (ADR 0015: rate-limit counters, emailed-link tokens, username holds): the daily
-          # cleanup deletes their rows within about a day, and a 60-day backup must not keep them.
+          # log file. PGSSLMODE=require refuses an unencrypted connection. Catalog data (anime, snapshots,
+          # relation nodes, list pages, cast) is included: it is kept for good (ADR 0026). The
+          # data of the short-lived auth tables is left out, their schema kept (ADR 0015:
+          # rate-limit counters, emailed-link tokens, username holds): the daily cleanup
+          # deletes their rows within about a day, and a 60-day backup must not keep them.
           # Never-verified app_user rows and expired auth_session rows are still in each dump.
           # pipefail fails the step if pg_dump (via docker's exit code) or age fails.
           docker run --rm --pull=never --log-driver none \
