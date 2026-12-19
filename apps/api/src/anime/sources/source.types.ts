@@ -1,5 +1,7 @@
 import type {
   AnimeDataSource,
+  CharacterRole,
+  VoiceLanguage,
   AnimeListEntry,
   AnimeFormat,
   AnimeIdSource,
@@ -206,3 +208,63 @@ export abstract class AnimeSourceAdapter {
     priority?: FetchPriority,
   ): Promise<SourceResult>;
 }
+
+/** A character as AniList describes it (ADR 0025). */
+export interface CharacterRef {
+  readonly anilistId: number;
+  readonly name: string;
+  readonly nativeName: string | null;
+  /** https image on AniList's CDN, hotlinked (ADR 0006 decision 11). */
+  readonly imageUrl: string | null;
+  readonly favourites: number | null;
+}
+
+/** A voice actor or staff member as AniList describes them. */
+export type PersonRef = CharacterRef;
+
+export interface VoiceCredit {
+  readonly person: PersonRef;
+  /** AniList's roleNotes, e.g. "child". */
+  readonly note: string | null;
+  readonly dubGroup: string | null;
+}
+
+export interface CastCharacter {
+  readonly character: CharacterRef;
+  readonly role: CharacterRole;
+  /** In AniList's order, at most 5; empty when no voice actor is listed in the language. */
+  readonly voices: readonly VoiceCredit[];
+}
+
+export interface StaffCredit {
+  readonly person: PersonRef;
+  /** AniList's role string, raw ("Episode Director (eps 1, 5)"). */
+  readonly role: string;
+}
+
+/** One AniList answer page, in AniList's order. */
+export interface CastBlock<Entry> {
+  readonly entries: readonly Entry[];
+  readonly hasNextPage: boolean;
+}
+
+/** What one cast request asks for (ADR 0025): a page of characters and/or of staff. */
+export interface CastRequest {
+  /** 1-based; applies to both parts when both are asked. */
+  readonly page: number;
+  readonly language: VoiceLanguage;
+  readonly withCharacters: boolean;
+  readonly withStaff: boolean;
+}
+
+/** Each part is null when it was not asked for. */
+export interface CastPage {
+  /** The anime's AniList page, built from its id (attribution link). */
+  readonly siteUrl: string;
+  readonly characters: CastBlock<CastCharacter> | null;
+  readonly staff: CastBlock<StaffCredit> | null;
+}
+
+export type CastResult =
+  | { readonly kind: 'found'; readonly page: CastPage }
+  | { readonly kind: 'not_found' };

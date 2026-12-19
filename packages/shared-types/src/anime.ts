@@ -418,3 +418,21 @@ export interface AnimeListPage {
   /** When the oldest source page behind this answer was fetched. */
   readonly fetchedAt: string;
 }
+
+/** AniList `StaffLanguage` (ADR 0025): one source request per language. */
+export const VOICE_LANGUAGES = [
+  'JAPANESE',
+  'ENGLISH',
+  'KOREAN',
+  'ITALIAN',
+  'SPANISH',
+  'PORTUGUESE',
+  'FRENCH',
+  'GERMAN',
+  'HEBREW',
+  'HUNGARIAN',
+] as const;
+export type VoiceLanguage = (typeof VOICE_LANGUAGES)[number];
+
+export const CHARACTER_ROLES = ['MAIN', 'SUPPORTING', 'BACKGROUND'] as const;
+export type CharacterRole = (typeof CHARACTER_ROLES)[number];

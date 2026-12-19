@@ -1,0 +1,1158 @@
+{
+  "variables": {
+    "id": 16498,
+    "page": 1,
+    "perPage": 25,
+    "language": "JAPANESE",
+    "withCharacters": true,
+    "withStaff": true
+  },
+  "response": {
+    "data": {
+      "Media": {
+        "id": 16498,
+        "isAdult": false,
+        "siteUrl": "https://anilist.co/anime/16498",
+        "characters": {
+          "pageInfo": {
+            "hasNextPage": true
+          },
+          "edges": [
+            {
+              "role": "MAIN",
+              "node": {
+                "id": 40882,
+                "name": {
+                  "full": "Eren Yeager",
+                  "native": "エレン・イェーガー"
+                },
+                "image": {
+                  "large": "https://s4.anilist.co/file/anilistcdn/character/large/b40882-dsj7IP943WFF.jpg"
+                },
+                "favourites": 32743
+              },
+              "voiceActorRoles": [
+                {
+                  "roleNotes": null,
+                  "dubGroup": null,
+                  "voiceActor": {
+                    "id": 95672,
+                    "name": {
+                      "full": "Yuuki Kaji",
+                      "native": "梶裕貴"
+                    },
+                    "image": {
+                      "large": "https://s4.anilist.co/file/anilistcdn/staff/large/n95672-T33YV7yCDKnL.png"
+                    },
+                    "favourites": 15683
+                  }
+                }
+              ]
+            },
+            {
+              "role": "MAIN",
+              "node": {
+                "id": 40881,
+                "name": {
+                  "full": "Mikasa Ackerman",
+                  "native": "ミカサ・アッカーマン"
+                },
+                "image": {
+                  "large": "https://s4.anilist.co/file/anilistcdn/character/large/b40881-F3gr1PkreDvj.png"
+                },
+                "favourites": 26575
+              },
+              "voiceActorRoles": [
+                {
+                  "roleNotes": null,
+                  "dubGroup": null,
+                  "voiceActor": {
+                    "id": 100142,
+                    "name": {
+                      "full": "Yui Ishikawa",
+                      "native": "石川由依"
+                    },
+                    "image": {
+                      "large": "https://s4.anilist.co/file/anilistcdn/staff/large/n100142-k6RP0HzXffUG.png"
+                    },
+                    "favourites": 5100
+                  }
+                }
+              ]
+            },
+            {
+              "role": "MAIN",
+              "node": {
+                "id": 46494,
+                "name": {
+                  "full": "Armin Arlert",
+                  "native": "アルミン・アルレルト"
+                },
+                "image": {
+                  "large": "https://s4.anilist.co/file/anilistcdn/character/large/b46494-g7xYYuBtYPnO.png"
+                },
+                "favourites": 14633
+              },
+              "voiceActorRoles": [
+                {
+                  "roleNotes": null,
+                  "dubGroup": null,
+                  "voiceActor": {
+                    "id": 95158,
+                    "name": {
+                      "full": "Marina Inoue",
+                      "native": "井上麻里奈"
+                    },
+                    "image": {
+                      "large": "https://s4.anilist.co/file/anilistcdn/staff/large/n95158-OLhgs8zv5xsp.jpg"
+                    },
+                    "favourites": 2598
+                  }
+                }
+              ]
+            },
+            {
+              "role": "SUPPORTING",
+              "node": {
+                "id": 45627,
+                "name": {
+                  "full": "Levi",
+                  "native": "リヴァイ"
+                },
+                "image": {
+                  "large": "https://s4.anilist.co/file/anilistcdn/character/large/b45627-CR68RyZmddGG.png"
+                },
+                "favourites": 39652
+              },
+              "voiceActorRoles": [
+                {
+                  "roleNotes": null,
+                  "dubGroup": null,
+                  "voiceActor": {
+                    "id": 95118,
+                    "name": {
+                      "full": "Hiroshi Kamiya",
+                      "native": "神谷浩史"
+                    },
+                    "image": {
+                      "large": "https://s4.anilist.co/file/anilistcdn/staff/large/n95118-oOElrn1aSaiC.png"
+                    },
+                    "favourites": 19188
+                  }
+                }
+              ]
+            },
+            {
+              "role": "SUPPORTING",
+              "node": {
+                "id": 45887,
+                "name": {
+                  "full": "Sasha Blouse",
+                  "native": "サシャ・ブラウス"
+                },
+                "image": {
+                  "large": "https://s4.anilist.co/file/anilistcdn/character/large/b45887-QPtJH0KwqthW.jpg"
+                },
+                "favourites": 8483
+              },
+              "voiceActorRoles": [
+                {
+                  "roleNotes": null,
+                  "dubGroup": null,
+                  "voiceActor": {
+                    "id": 95034,
+                    "name": {
+                      "full": "Yuu Kobayashi",
+                      "native": "小林ゆう"
+                    },
+                    "image": {
+                      "large": "https://s4.anilist.co/file/anilistcdn/staff/large/n95034-AwobjrcmkMi9.png"
+                    },
+                    "favourites": 1591
+                  }
+                }
+              ]
+            },
+            {
+              "role": "SUPPORTING",
+              "node": {
+                "id": 46484,
+                "name": {
+                  "full": "Reiner Braun",
+                  "native": "ライナー・ブラウン"
+                },
+                "image": {
+                  "large": "https://s4.anilist.co/file/anilistcdn/character/large/b46484-P6A2GjNQn49F.png"
+                },
+                "favourites": 7970
+              },
+              "voiceActorRoles": [
+                {
+                  "roleNotes": null,
+                  "dubGroup": null,
+                  "voiceActor": {
+                    "id": 100626,
+                    "name": {
+                      "full": "Yoshimasa Hosoya",
+                      "native": "細谷佳正"
+                    },
+                    "image": {
+                      "large": "https://s4.anilist.co/file/anilistcdn/staff/large/n100626-bH8eZ0wv3HYX.jpg"
+                    },
+                    "favourites": 2974
+                  }
+                }
+              ]
+            },
+            {
+              "role": "SUPPORTING",
+              "node": {
+                "id": 46486,
+                "name": {
+                  "full": "Connie Springer",
+                  "native": "コニー・スプリンガー"
+                },
+                "image": {
+                  "large": "https://s4.anilist.co/file/anilistcdn/character/large/n46486-izhPjzut6WCZ.png"
+                },
+                "favourites": 2392
+              },
+              "voiceActorRoles": [
+                {
+                  "roleNotes": null,
+                  "dubGroup": null,
+                  "voiceActor": {
+                    "id": 95356,
+                    "name": {
+                      "full": "Hiro Shimono",
+                      "native": "下野紘"
+                    },
+                    "image": {
+                      "large": "https://s4.anilist.co/file/anilistcdn/staff/large/n95356-PFaZRlI9oJ56.png"
+                    },
+                    "favourites": 3266
+                  }
+                }
+              ]
+            },
+            {
+              "role": "SUPPORTING",
+              "node": {
+                "id": 46488,
+                "name": {
+                  "full": "Bertolt Hoover",
+                  "native": "ベルトルト・フーバー"
+                },
+                "image": {
+                  "large": "https://s4.anilist.co/file/anilistcdn/character/large/b46488-wm6HvkdkHoZu.jpg"
+                },
+                "favourites": 794
+              },
+              "voiceActorRoles": [
+                {
+                  "roleNotes": null,
+                  "dubGroup": null,
+                  "voiceActor": {
+                    "id": 110005,
+                    "name": {
+                      "full": "Tomohisa Hashizume",
+                      "native": "橋詰知久"
+                    },
+                    "image": {
+                      "large": "https://s4.anilist.co/file/anilistcdn/staff/large/n110005-65qAMtTf7qOb.png"
+                    },
+                    "favourites": 20
+                  }
+                }
+              ]
+            },
+            {
+              "role": "SUPPORTING",
+              "node": {
+                "id": 46490,
+                "name": {
+                  "full": "Annie Leonhart",
+                  "native": "アニ・レオンハート"
+                },
+                "image": {
+                  "large": "https://s4.anilist.co/file/anilistcdn/character/large/b46490-tan274Ifc1Jf.jpg"
+                },
+                "favourites": 4941
+              },
+              "voiceActorRoles": [
+                {
+                  "roleNotes": null,
+                  "dubGroup": null,
+                  "voiceActor": {
+                    "id": 100295,
+                    "name": {
+                      "full": "Yuu Shimamura",
+                      "native": "嶋村侑"
+                    },
+                    "image": {
+                      "large": "https://s4.anilist.co/file/anilistcdn/staff/large/n100295-SLfRq3RqJEoF.jpg"
+                    },
+                    "favourites": 227
+                  }
+                }
+              ]
+            },
+            {
+              "role": "SUPPORTING",
+              "node": {
+                "id": 46492,
+                "name": {
+                  "full": "Hannes",
+                  "native": "ハンネス"
+                },
+                "image": {
+                  "large": "https://s4.anilist.co/file/anilistcdn/character/large/b46492-5kRaMLDCVD0B.jpg"
+                },
+                "favourites": 461
+              },
+              "voiceActorRoles": [
+                {
+                  "roleNotes": null,
+                  "dubGroup": null,
+                  "voiceActor": {
+                    "id": 95063,
+                    "name": {
+                      "full": "Keiji Fujiwara",
+                      "native": "藤原啓治"
+                    },
+                    "image": {
+                      "large": "https://s4.anilist.co/file/anilistcdn/staff/large/n95063-xAsEUzspuLMG.jpg"
+                    },
+                    "favourites": 1224
+                  }
+                }
+              ]
+            },
+            {
+              "role": "SUPPORTING",
+              "node": {
+                "id": 46496,
+                "name": {
+                  "full": "Erwin Smith",
+                  "native": "エルヴィン・スミス"
+                },
+                "image": {
+                  "large": "https://s4.anilist.co/file/anilistcdn/character/large/b46496-Mu86MENd5wNB.png"
+                },
+                "favourites": 13233
+              },
+              "voiceActorRoles": [
+                {
+                  "roleNotes": null,
+                  "dubGroup": null,
+                  "voiceActor": {
+                    "id": 95212,
+                    "name": {
+                      "full": "Daisuke Ono",
+                      "native": "小野大輔"
+                    },
+                    "image": {
+                      "large": "https://s4.anilist.co/file/anilistcdn/staff/large/n95212-wX1M4LJN96q2.png"
+                    },
+                    "favourites": 9432
+                  }
+                }
+              ]
+            },
+            {
+              "role": "SUPPORTING",
+              "node": {
+                "id": 46498,
+                "name": {
+                  "full": "Jean Kirstein",
+                  "native": "ジャン・キルシュタイン"
+                },
+                "image": {
+                  "large": "https://s4.anilist.co/file/anilistcdn/character/large/b46498-ritqAj9FW6jX.png"
+                },
+                "favourites": 6460
+              },
+              "voiceActorRoles": [
+                {
+                  "roleNotes": null,
+                  "dubGroup": null,
+                  "voiceActor": {
+                    "id": 95196,
+                    "name": {
+                      "full": "Kishou Taniyama",
+                      "native": "谷山紀章"
+                    },
+                    "image": {
+                      "large": "https://s4.anilist.co/file/anilistcdn/staff/large/n95196-t2vbxQMee0ci.png"
+                    },
+                    "favourites": 1108
+                  }
+                }
+              ]
+            },
+            {
+              "role": "SUPPORTING",
+              "node": {
+                "id": 62475,
+                "name": {
+                  "full": "Carla Yeager",
+                  "native": "カルラ・イェーガー"
+                },
+                "image": {
+                  "large": "https://s4.anilist.co/file/anilistcdn/character/large/n62475-CExspVnLfweu.png"
+                },
+                "favourites": 365
+              },
+              "voiceActorRoles": [
+                {
+                  "roleNotes": null,
+                  "dubGroup": null,
+                  "voiceActor": {
+                    "id": 96057,
+                    "name": {
+                      "full": "Yoshino Takamori",
+                      "native": "鷹森淑乃"
+                    },
+                    "image": {
+                      "large": "https://s4.anilist.co/file/anilistcdn/staff/large/n96057-sTfYZjMdWTRu.png"
+                    },
+                    "favourites": 11
+                  }
+                }
+              ]
+            },
+            {
+              "role": "SUPPORTING",
+              "node": {
+                "id": 62479,
+                "name": {
+                  "full": "Marco Bott",
+                  "native": "マルコ・ボット"
+                },
+                "image": {
+                  "large": "https://s4.anilist.co/file/anilistcdn/character/large/b62479-mYcTkU1RXymL.jpg"
+                },
+                "favourites": 528
+              },
+              "voiceActorRoles": [
+                {
+                  "roleNotes": null,
+                  "dubGroup": null,
+                  "voiceActor": {
+                    "id": 110743,
+                    "name": {
+                      "full": "Ryouta Oosaka",
+                      "native": "逢坂良太"
+                    },
+                    "image": {
+                      "large": "https://s4.anilist.co/file/anilistcdn/staff/large/n110743-k2SgQwU0JD33.png"
+                    },
+                    "favourites": 862
+                  }
+                }
+              ]
+            },
+            {
+              "role": "SUPPORTING",
+              "node": {
+                "id": 62481,
+                "name": {
+                  "full": "Krista Lenz",
+                  "native": "クリスタ・レンズ"
+                },
+                "image": {
+                  "large": "https://s4.anilist.co/file/anilistcdn/character/large/b62481-ZZDa7vn17lMU.png"
+                },
+                "favourites": 3827
+              },
+              "voiceActorRoles": [
+                {
+                  "roleNotes": null,
+                  "dubGroup": null,
+                  "voiceActor": {
+                    "id": 106236,
+                    "name": {
+                      "full": "Shiori Mikami",
+                      "native": "三上枝織"
+                    },
+                    "image": {
+                      "large": "https://s4.anilist.co/file/anilistcdn/staff/large/n106236-aGhlIhHPPtjc.png"
+                    },
+                    "favourites": 225
+                  }
+                }
+              ]
+            },
+            {
+              "role": "SUPPORTING",
+              "node": {
+                "id": 62483,
+                "name": {
+                  "full": "Thomas Wagner",
+                  "native": "トーマス・ワグナー"
+                },
+                "image": {
+                  "large": "https://s4.anilist.co/file/anilistcdn/character/large/b62483-zpSlfucUEgwQ.png"
+                },
+                "favourites": 21
+              },
+              "voiceActorRoles": [
+                {
+                  "roleNotes": null,
+                  "dubGroup": null,
+                  "voiceActor": {
+                    "id": 113465,
+                    "name": {
+                      "full": "Shigeyuki Susaki",
+                      "native": "須嵜成幸"
+                    },
+                    "image": {
+                      "large": "https://s4.anilist.co/file/anilistcdn/staff/large/18465.jpg"
+                    },
+                    "favourites": 3
+                  }
+                }
+              ]
+            },
+            {
+              "role": "SUPPORTING",
+              "node": {
+                "id": 62485,
+                "name": {
+                  "full": "Dot Pixis",
+                  "native": "ドット・ピクシス"
+                },
+                "image": {
+                  "large": "https://s4.anilist.co/file/anilistcdn/character/large/b62485-I0U5Cat3z65K.png"
+                },
+                "favourites": 674
+              },
+              "voiceActorRoles": [
+                {
+                  "roleNotes": null,
+                  "dubGroup": null,
+                  "voiceActor": {
+                    "id": 96414,
+                    "name": {
+                      "full": "Masahiko Tanaka",
+                      "native": "田中正彦"
+                    },
+                    "image": {
+                      "large": "https://s4.anilist.co/file/anilistcdn/staff/large/n96414-0dvcgzJwFZO4.png"
+                    },
+                    "favourites": 12
+                  }
+                }
+              ]
+            },
+            {
+              "role": "SUPPORTING",
+              "node": {
+                "id": 62501,
+                "name": {
+                  "full": "Petra Ral",
+                  "native": "ペトラ・ラル"
+                },
+                "image": {
+                  "large": "https://s4.anilist.co/file/anilistcdn/character/large/n62501-CfTtAAgs64nE.jpg"
+                },
+                "favourites": 591
+              },
+              "voiceActorRoles": [
+                {
+                  "roleNotes": null,
+                  "dubGroup": null,
+                  "voiceActor": {
+                    "id": 97123,
+                    "name": {
+                      "full": "Natsuki Aikawa",
+                      "native": "相川奈都姫"
+                    },
+                    "image": {
+                      "large": "https://s4.anilist.co/file/anilistcdn/staff/large/2123.jpg"
+                    },
+                    "favourites": 35
+                  }
+                }
+              ]
+            },
+            {
+              "role": "SUPPORTING",
+              "node": {
+                "id": 71119,
+                "name": {
+                  "full": "Mike Zacharias",
+                  "native": "マイク・ザカリアス"
+                },
+                "image": {
+                  "large": "https://s4.anilist.co/file/anilistcdn/character/large/71119.jpg"
+                },
+                "favourites": 190
+              },
+              "voiceActorRoles": [
+                {
+                  "roleNotes": null,
+                  "dubGroup": null,
+                  "voiceActor": {
+                    "id": 95720,
+                    "name": {
+                      "full": "Kenta Miyake",
+                      "native": "三宅健太"
+                    },
+                    "image": {
+                      "large": "https://s4.anilist.co/file/anilistcdn/staff/large/n95720-enxx6kZKuwGi.jpg"
+                    },
+                    "favourites": 699
+                  }
+                }
+              ]
+            },
+            {
+              "role": "SUPPORTING",
+              "node": {
+                "id": 71121,
+                "name": {
+                  "full": "Hange Zoe",
+                  "native": "ハンジ・ゾエ"
+                },
+                "image": {
+                  "large": "https://s4.anilist.co/file/anilistcdn/character/large/b71121-7R7CnQd3lHgt.png"
+                },
+                "favourites": 14400
+              },
+              "voiceActorRoles": [
+                {
+                  "roleNotes": null,
+                  "dubGroup": null,
+                  "voiceActor": {
+                    "id": 95082,
+                    "name": {
+                      "full": "Romi Park",
+                      "native": "朴璐美"
+                    },
+                    "image": {
+                      "large": "https://s4.anilist.co/file/anilistcdn/staff/large/n95082-pNGbnYv4cHAK.png"
+                    },
+                    "favourites": 3780
+                  }
+                }
+              ]
+            },
+            {
+              "role": "SUPPORTING",
+              "node": {
+                "id": 71125,
+                "name": {
+                  "full": "Darius Zackly",
+                  "native": "ダリス・ザックレー"
+                },
+                "image": {
+                  "large": "https://s4.anilist.co/file/anilistcdn/character/large/b71125-XXymqijVoYzV.png"
+                },
+                "favourites": 40
+              },
+              "voiceActorRoles": [
+                {
+                  "roleNotes": null,
+                  "dubGroup": null,
+                  "voiceActor": {
+                    "id": 105185,
+                    "name": {
+                      "full": "Hideaki Tezuka",
+                      "native": "手塚秀彰"
+                    },
+                    "image": {
+                      "large": "https://s4.anilist.co/file/anilistcdn/staff/large/n105185-JPuDW9dX28ed.png"
+                    },
+                    "favourites": 10
+                  }
+                }
+              ]
+            },
+            {
+              "role": "SUPPORTING",
+              "node": {
+                "id": 71453,
+                "name": {
+                  "full": "Nick",
+                  "native": "ニック"
+                },
+                "image": {
+                  "large": "https://s4.anilist.co/file/anilistcdn/character/large/n71453-IxgKWV5eR1pw.jpg"
+                },
+                "favourites": 22
+              },
+              "voiceActorRoles": [
+                {
+                  "roleNotes": null,
+                  "dubGroup": null,
+                  "voiceActor": {
+                    "id": 95854,
+                    "name": {
+                      "full": "Tomohisa Asou",
+                      "native": "麻生智久"
+                    },
+                    "image": {
+                      "large": "https://s4.anilist.co/file/anilistcdn/staff/large/n95854-DovWtfrg4gRV.png"
+                    },
+                    "favourites": 5
+                  }
+                }
+              ]
+            },
+            {
+              "role": "SUPPORTING",
+              "node": {
+                "id": 71455,
+                "name": {
+                  "full": "Keiji",
+                  "native": null
+                },
+                "image": {
+                  "large": "https://s4.anilist.co/file/anilistcdn/character/large/n71455-Mvk4Pz3tWUuN.jpg"
+                },
+                "favourites": 7
+              },
+              "voiceActorRoles": [
+                {
+                  "roleNotes": null,
+                  "dubGroup": null,
+                  "voiceActor": {
+                    "id": 127680,
+                    "name": {
+                      "full": "Shuuhei Matsuda",
+                      "native": "松田修平"
+                    },
+                    "image": {
+                      "large": "https://s4.anilist.co/file/anilistcdn/staff/large/n127680-Lnkhk82o8DTF.jpg"
+                    },
+                    "favourites": 5
+                  }
+                }
+              ]
+            },
+            {
+              "role": "SUPPORTING",
+              "node": {
+                "id": 71457,
+                "name": {
+                  "full": "Marlo Freudenberg",
+                  "native": "マルロ・フロイデンベルク"
+                },
+                "image": {
+                  "large": "https://s4.anilist.co/file/anilistcdn/character/large/b71457-7H5bMZezo4ze.png"
+                },
+                "favourites": 139
+              },
+              "voiceActorRoles": [
+                {
+                  "roleNotes": null,
+                  "dubGroup": null,
+                  "voiceActor": {
+                    "id": 95002,
+                    "name": {
+                      "full": "Tomokazu Sugita",
+                      "native": "杉田智和"
+                    },
+                    "image": {
+                      "large": "https://s4.anilist.co/file/anilistcdn/staff/large/n95002-nDIvHaynicEg.png"
+                    },
+                    "favourites": 9270
+                  }
+                }
+              ]
+            },
+            {
+              "role": "SUPPORTING",
+              "node": {
+                "id": 71459,
+                "name": {
+                  "full": "Dieter Ness",
+                  "native": "ディータ・ネス"
+                },
+                "image": {
+                  "large": "https://s4.anilist.co/file/anilistcdn/character/large/n71459-LTpcvj8aO6i2.jpg"
+                },
+                "favourites": 10
+              },
+              "voiceActorRoles": [
+                {
+                  "roleNotes": null,
+                  "dubGroup": null,
+                  "voiceActor": {
+                    "id": 96145,
+                    "name": {
+                      "full": "Kouichi Sakaguchi",
+                      "native": "坂口候一"
+                    },
+                    "image": {
+                      "large": "https://s4.anilist.co/file/anilistcdn/staff/large/n96145-5FqzsN2pOiB4.png"
+                    },
+                    "favourites": 6
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        "staff": {
+          "pageInfo": {
+            "hasNextPage": true
+          },
+          "edges": [
+            {
+              "role": "Original Creator",
+              "node": {
+                "id": 106705,
+                "name": {
+                  "full": "Hajime Isayama",
+                  "native": "諫山創"
+                },
+                "image": {
+                  "large": "https://s4.anilist.co/file/anilistcdn/staff/large/n106705-ttS2qZpF2FTZ.jpg"
+                },
+                "favourites": 6720
+              }
+            },
+            {
+              "role": "Director",
+              "node": {
+                "id": 100088,
+                "name": {
+                  "full": "Tetsurou Araki",
+                  "native": "荒木哲郎"
+                },
+                "image": {
+                  "large": "https://s4.anilist.co/file/anilistcdn/staff/large/n100088-tFWlDxGJEPlk.png"
+                },
+                "favourites": 671
+              }
+            },
+            {
+              "role": "Assistant Director",
+              "node": {
+                "id": 118905,
+                "name": {
+                  "full": "Masashi Koizuka",
+                  "native": "肥塚正史"
+                },
+                "image": {
+                  "large": "https://s4.anilist.co/file/anilistcdn/staff/large/n118905-RnlqBIuWYZ7g.jpg"
+                },
+                "favourites": 38
+              }
+            },
+            {
+              "role": "Assistant Director",
+              "node": {
+                "id": 117045,
+                "name": {
+                  "full": "Hiroyuki Tanaka",
+                  "native": "田中洋之"
+                },
+                "image": {
+                  "large": "https://s4.anilist.co/file/anilistcdn/staff/large/n117045-p5be4XEkV3xK.jpg"
+                },
+                "favourites": 12
+              }
+            },
+            {
+              "role": "Series Composition",
+              "node": {
+                "id": 102071,
+                "name": {
+                  "full": "Yasuko Kobayashi",
+                  "native": "小林靖子"
+                },
+                "image": {
+                  "large": "https://s4.anilist.co/file/anilistcdn/staff/large/n102071-gPeWt6xwz2Dr.png"
+                },
+                "favourites": 99
+              }
+            },
+            {
+              "role": "Character Design",
+              "node": {
+                "id": 113599,
+                "name": {
+                  "full": "Kyouji Asano",
+                  "native": "浅野恭司"
+                },
+                "image": {
+                  "large": "https://s4.anilist.co/file/anilistcdn/staff/large/n113599-xvzHwiudAfdP.png"
+                },
+                "favourites": 32
+              }
+            },
+            {
+              "role": "Sub Character Design",
+              "node": {
+                "id": 132652,
+                "name": {
+                  "full": "Ayumi Yamada",
+                  "native": "山田歩"
+                },
+                "image": {
+                  "large": "https://s4.anilist.co/file/anilistcdn/staff/large/n132652-PBSBU3OldB2S.png"
+                },
+                "favourites": 3
+              }
+            },
+            {
+              "role": "Sub Character Design",
+              "node": {
+                "id": 103083,
+                "name": {
+                  "full": "Satoshi Kadowaki",
+                  "native": "門脇聡"
+                },
+                "image": {
+                  "large": "https://s4.anilist.co/file/anilistcdn/staff/large/n103083-ISBLVu8AlYPp.png"
+                },
+                "favourites": 8
+              }
+            },
+            {
+              "role": "Sub Character Design",
+              "node": {
+                "id": 118905,
+                "name": {
+                  "full": "Masashi Koizuka",
+                  "native": "肥塚正史"
+                },
+                "image": {
+                  "large": "https://s4.anilist.co/file/anilistcdn/staff/large/n118905-RnlqBIuWYZ7g.jpg"
+                },
+                "favourites": 38
+              }
+            },
+            {
+              "role": "Sub Character Design",
+              "node": {
+                "id": 106761,
+                "name": {
+                  "full": "Tomomi Ozaki",
+                  "native": "尾崎智美"
+                },
+                "image": {
+                  "large": "https://s4.anilist.co/file/anilistcdn/staff/large/n106761-IKgI9pj4B5Ch.jpg"
+                },
+                "favourites": 2
+              }
+            },
+            {
+              "role": "Prop Design",
+              "node": {
+                "id": 118905,
+                "name": {
+                  "full": "Masashi Koizuka",
+                  "native": "肥塚正史"
+                },
+                "image": {
+                  "large": "https://s4.anilist.co/file/anilistcdn/staff/large/n118905-RnlqBIuWYZ7g.jpg"
+                },
+                "favourites": 38
+              }
+            },
+            {
+              "role": "Main Animator",
+              "node": {
+                "id": 104452,
+                "name": {
+                  "full": "Yuuko Sera",
+                  "native": "世良悠子"
+                },
+                "image": {
+                  "large": "https://s4.anilist.co/file/anilistcdn/staff/large/n104452-Jb17o1KbvTaV.png"
+                },
+                "favourites": 5
+              }
+            },
+            {
+              "role": "Main Animator",
+              "node": {
+                "id": 132652,
+                "name": {
+                  "full": "Ayumi Yamada",
+                  "native": "山田歩"
+                },
+                "image": {
+                  "large": "https://s4.anilist.co/file/anilistcdn/staff/large/n132652-PBSBU3OldB2S.png"
+                },
+                "favourites": 3
+              }
+            },
+            {
+              "role": "Main Animator",
+              "node": {
+                "id": 152216,
+                "name": {
+                  "full": "Kyouhei Tezuka",
+                  "native": "手塚響平"
+                },
+                "image": {
+                  "large": "https://s4.anilist.co/file/anilistcdn/staff/large/n152216-O79EIRTW1kZP.png"
+                },
+                "favourites": 0
+              }
+            },
+            {
+              "role": "Art Director",
+              "node": {
+                "id": 118964,
+                "name": {
+                  "full": "Shunichirou Yoshihara",
+                  "native": "吉原俊一郎"
+                },
+                "image": {
+                  "large": "https://s4.anilist.co/file/anilistcdn/staff/large/n118964-ZfT2RoPcceP7.png"
+                },
+                "favourites": 9
+              }
+            },
+            {
+              "role": "Art Design",
+              "node": {
+                "id": 128826,
+                "name": {
+                  "full": "Yuuho Taniuchi",
+                  "native": "谷内優穂"
+                },
+                "image": {
+                  "large": "https://s4.anilist.co/file/anilistcdn/staff/large/n128826-fYOXZ4wG3kkV.jpg"
+                },
+                "favourites": 1
+              }
+            },
+            {
+              "role": "Color Design",
+              "node": {
+                "id": 135988,
+                "name": {
+                  "full": "Satoshi Hashimoto",
+                  "native": "橋本賢"
+                },
+                "image": {
+                  "large": "https://s4.anilist.co/file/anilistcdn/staff/large/n135988-LIvNK8J0oe2b.png"
+                },
+                "favourites": 40
+              }
+            },
+            {
+              "role": "Director of Photography",
+              "node": {
+                "id": 140950,
+                "name": {
+                  "full": "Kazuhiro Yamada ",
+                  "native": "山田和弘"
+                },
+                "image": {
+                  "large": "https://s4.anilist.co/file/anilistcdn/staff/large/n140950-y7KxJ03nrX4Z.jpg"
+                },
+                "favourites": 18
+              }
+            },
+            {
+              "role": "Editing",
+              "node": {
+                "id": 144626,
+                "name": {
+                  "full": "Aya Hida",
+                  "native": "肥田文"
+                },
+                "image": {
+                  "large": "https://s4.anilist.co/file/anilistcdn/staff/large/n144626-jMpDL5gzBPtM.png"
+                },
+                "favourites": 7
+              }
+            },
+            {
+              "role": "CG Producer",
+              "node": {
+                "id": 154644,
+                "name": {
+                  "full": "Shigeki Nemoto",
+                  "native": "根本繁樹"
+                },
+                "image": {
+                  "large": "https://s4.anilist.co/file/anilistcdn/staff/large/n154644-JMCqNq4ErGNt.jpg"
+                },
+                "favourites": 1
+              }
+            },
+            {
+              "role": "CG Director",
+              "node": {
+                "id": 120824,
+                "name": {
+                  "full": "Shuuhei Yabuta",
+                  "native": "籔田修平"
+                },
+                "image": {
+                  "large": "https://s4.anilist.co/file/anilistcdn/staff/large/n120824-TzMTviKnvxaV.png"
+                },
+                "favourites": 118
+              }
+            },
+            {
+              "role": "Sound Director",
+              "node": {
+                "id": 111749,
+                "name": {
+                  "full": "Masafumi Mima",
+                  "native": "三間雅文"
+                },
+                "image": {
+                  "large": "https://s4.anilist.co/file/anilistcdn/staff/large/n111749-xD6V05u2FQig.png"
+                },
+                "favourites": 100
+              }
+            },
+            {
+              "role": "Sound Effects",
+              "node": {
+                "id": 147831,
+                "name": {
+                  "full": "Naoto Yamatani",
+                  "native": "山谷尚人"
+                },
+                "image": {
+                  "large": "https://s4.anilist.co/file/anilistcdn/staff/large/default.jpg"
+                },
+                "favourites": 2
+              }
+            },
+            {
+              "role": "Sound Effects",
+              "node": {
+                "id": 119567,
+                "name": {
+                  "full": "Shizuo Kurahashi",
+                  "native": "倉橋静男"
+                },
+                "image": {
+                  "large": "https://s4.anilist.co/file/anilistcdn/staff/large/n119567-d0eeNK1m2Oq4.png"
+                },
+                "favourites": 22
+              }
+            },
+            {
+              "role": "Music",
+              "node": {
+                "id": 103509,
+                "name": {
+                  "full": "Hiroyuki Sawano",
+                  "native": "澤野弘之"
+                },
+                "image": {
+                  "large": "https://s4.anilist.co/file/anilistcdn/staff/large/n103509-IzuF5bIsiQnH.jpg"
+                },
+                "favourites": 8162
+              }
+            }
+          ]
+        }
+      }
+    }
+  }
+}

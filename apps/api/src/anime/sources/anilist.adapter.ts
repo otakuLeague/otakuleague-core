@@ -5,8 +5,11 @@ import {
   mapAniListMedia,
   mapAniListRelationNodes,
 } from './anilist.mapper';
+import { mapAniListCast } from './anilist-cast.mapper';
 import {
   ANILIST_ANIME_QUERY,
+  ANILIST_CAST_QUERY,
+  CAST_PAGE_SIZE,
   ANILIST_LIST_QUERY,
   LIST_PAGE_SIZE,
   ANILIST_RELATIONS_QUERY,
@@ -18,6 +21,8 @@ import { AnimeSourceSettings } from './source-settings';
 import {
   AnimeSourceAdapter,
   type AnimeRef,
+  type CastRequest,
+  type CastResult,
   type ListBlock,
   type FetchPriority,
   type RelationNode,
@@ -28,6 +33,9 @@ import {
 
 /** AniList's `perPage` maximum (larger values are silently capped): ids per walk request. */
 export const RELATIONS_PAGE_SIZE = 50;
+
+/** ADR 0025: the runaway guard, 200 pages per anime and part. */
+const MAX_CAST_PAGES = 200;
 
 /** What a catalog list asks AniList for (ADR 0016). */
 export interface ListQuery {
@@ -173,5 +181,59 @@ export class AniListAdapter extends AnimeSourceAdapter {
       );
     }
     return block;
+  }
+
+  /**
+   * ADR 0025: one page of characters (with one language's voice actors) and/or of staff of
+   * an anime, by AniList id. Like the other fetches it does not check the kill switch. HTTP 404
+   * means the anime is gone (`not_found`: the caller leaves what it stored). An answer with
+   * GraphQL errors, no Media (also HTTP 200 with `Media: null`, pinned), another or an adult Media or a missing asked-for part is an
+   * UnusableAnswerError: it never deletes anything and does not start the shared cool-down.
+   */
+  async fetchCastPage(
+    anilistId: number,
+    request: CastRequest,
+    wait: ListFetchWait,
+  ): Promise<CastResult> {
+    if (
+      !Number.isInteger(request.page) ||
+      request.page < 1 ||
+      request.page > MAX_CAST_PAGES ||
+      !(request.withCharacters || request.withStaff)
+    ) {
+      throw new RangeError(
+        `fetchCastPage takes a page from 1 to ${MAX_CAST_PAGES} and at least one part, got page ${request.page}`,
+      );
+    }
+    const variables = {
+      id: anilistId,
+      page: request.page,
+      perPage: CAST_PAGE_SIZE,
+      language: request.language,
+      withCharacters: request.withCharacters,
+      withStaff: request.withStaff,
+    };
+    const { status, body } = await requestJson(
+      this.baseUrl,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ query: ANILIST_CAST_QUERY, variables }),
+      },
+      wait === 'background' ? { ...this.http, maxQueueMs: 0 } : this.http,
+    );
+    if (status === 404) return { kind: 'not_found' };
+    const errors = record(body).errors;
+    const page =
+      status === 200 && !(Array.isArray(errors) && errors.length > 0)
+        ? mapAniListCast(record(body).data, anilistId, request)
+        : null;
+    if (page === null) {
+      throw new UnusableAnswerError(
+        'anilist',
+        `cast answered HTTP ${status} without a trustworthy Media`,
+      );
+    }
+    return { kind: 'found', page };
   }
 }

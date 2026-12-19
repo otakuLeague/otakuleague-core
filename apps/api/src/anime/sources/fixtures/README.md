@@ -35,3 +35,11 @@ The PR screenshot job (OTA-163, ADR 0013) replays these files through `scripts/s
 **Synthetic, not recorded**: graphql.anilist.co was unreachable from the cloud session that built OTA-135, so these are hand-built from the field shapes of the recorded files (ids 9000xx and 9001xx, cover URLs ending `-synthetic.jpg`). Shape `{ variables, response }` as in the walks. Re-record with `ANILIST_LIST_QUERY` (`anilist.query.ts`) and replace these. `airing` page 1 has an adult entry (must be dropped) and a sparse entry (nulls everywhere); `top-page2` is page 2 of the `top` list. They live in `lists/` because the screenshot replay reads every top-level `anilist-*.json` other than the walks as a core `Media` answer; keep new list fixtures there.
 
 `lists/anilist-seasonal-fall-2026.json` (OTA-177, ADR 0016 addendum) is hand-built the same way: the `seasonal` list for FALL 2026 as one page of three entries (a TV series with genres, one with a score, an ONA with no score and no episode count), with the `season` and `seasonYear` variables the list sends.
+
+## Cast pages (`cast/anilist-cast-*.json`, OTA-104, ADR 0025)
+
+`cast/anilist-cast-attack-on-titan-japanese-page1.json` is **recorded live** from graphql.anilist.co on 2026-12-19 with `ANILIST_CAST_QUERY` (`anilist.query.ts`): Attack on Titan (16498), page 1, Japanese, `withCharacters` and `withStaff`. Shape `{ variables, response }` as in the walks. The same live run checked ADR 0025's open facts: `@include` drops the unasked part; `ENGLISH`, `FRENCH`, `PORTUGUESE`, `KOREAN`, `HEBREW` and `HUNGARIAN` are accepted (the last two answer no voice actors for this anime); `perPage: 50` silently returns 25, so 25 is the real page size.
+
+`cast/anilist-cast-synthetic-edge-cases.json` is **hand-built** for the cases a real first page lacks: a background character with no image, no favourites and no voice actor, a voice actor with a `child` note, and staff roles with an episode scope. Names and ids mix real ones and `Synthetic ...` entries.
+
+Both live in `cast/` so the screenshot replay, which reads every top-level `anilist-*.json` as a core `Media` answer, ignores them.
