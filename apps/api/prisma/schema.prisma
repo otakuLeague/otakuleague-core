@@ -286,9 +286,11 @@ model Session {
   @@map("auth_session")
 }
 
-// One counter per rate-limit key (ADR 0015), written only by AuthRateLimiter's upsert. key is an
-// HMAC-SHA256 (AUTH_HMAC_KEY) of the route, the scope and the IP and/or identifier, never the
-// raw values. CHECK constraints (migration auth_rate_limit): key of 32 bytes, count at least 1.
+// One counter per rate-limit key (ADR 0015), written only by AuthRateLimiter's upsert and, under
+// the route `email-budget`, EmailBudget's (ADR 0020 Addendum OTA-225). key is an HMAC-SHA256
+// (AUTH_HMAC_KEY) of the route, the scope and the IP, identifier or address (or a budget pool and
+// UTC day), never the raw values. CHECK constraints (migration auth_rate_limit): key of 32 bytes,
+// count at least 1.
 model AuthRateLimit {
   key         Bytes    @id
   windowStart DateTime @map("window_start") @db.Timestamptz(3)
