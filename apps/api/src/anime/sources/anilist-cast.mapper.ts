@@ -20,7 +20,7 @@ import {
 } from './source.types';
 
 /** More voice actors than this for one character and language are cut. */
-const MAX_VOICES_PER_CHARACTER = 5;
+export const MAX_VOICES_PER_CHARACTER = 5;
 /** Voice-actor entries looked at per character, so the work stays bounded. */
 const MAX_VOICE_ROLES_LOOKED_AT = 50;
 

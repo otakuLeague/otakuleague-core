@@ -185,6 +185,7 @@ test('workflow: the excluded cache and short-lived auth tables exist in the sche
     ...WORKFLOW_TEXT.matchAll(/--exclude-table-data=public\.(\w+)/g),
   ].map((match) => match[1]);
   assert.deepEqual(excluded.toSorted(), [
+    'anime_cast_page',
     'anime_list_page',
     'anime_relation_node',
     'anime_source_snapshot',

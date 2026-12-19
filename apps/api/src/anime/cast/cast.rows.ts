@@ -5,6 +5,8 @@ import type {
 } from '../../generated/prisma/client';
 import type { PrismaService } from '../../prisma/prisma.service';
 import { PURGE_AFTER_MS } from '../cache-ttl';
+import { CAST_PAGE_SIZE } from '../sources/anilist.query';
+import { MAX_VOICES_PER_CHARACTER } from '../sources/anilist-cast.mapper';
 import {
   anilistId,
   anilistImageUrl,
@@ -23,12 +25,13 @@ import type {
 
 // anime_cast_page rows (ADR 0025). The JSON is only ever written by the to*Row functions, but
 // a row that no longer validates (the stored shape changed, a hand edit) counts as missing:
-// no data migration is needed, the filler fetches the page again.
+// no data migration is needed, the filler fetches the page again. Required fields invalid ->
+// row missing; optional fields invalid -> null.
 
 /** `staff`, or `voices:` and one AniList language: the part of a cast one row belongs to. */
 export type CastPart = 'staff' | `voices:${VoiceLanguage}`;
 
-export const STAFF_PART = 'staff';
+export const STAFF_PART: CastPart = 'staff';
 
 export function voicesPart(language: VoiceLanguage): CastPart {
   return `voices:${language}`;
@@ -134,6 +137,7 @@ function readCharacter(value: unknown): CastCharacter | null {
     return null;
   }
   const voices: unknown[] = raw.voices;
+  if (voices.length > MAX_VOICES_PER_CHARACTER) return null;
   const read = voices.map(readVoice);
   if (read.some((voice) => voice === null)) return null;
   return { character, role, voices: read.filter((voice) => voice !== null) };
@@ -152,6 +156,7 @@ function readPage<Entry>(
 ): StoredCastPage<Entry> | null {
   if (!Array.isArray(row.entries)) return null;
   const values: unknown[] = row.entries;
+  if (values.length > CAST_PAGE_SIZE) return null;
   const entries = values.map(readEntry);
   if (entries.some((entry) => entry === null)) return null;
   return {
@@ -163,11 +168,17 @@ function readPage<Entry>(
   };
 }
 
-/** Null (missing) when any entry is invalid. */
+/** Null (missing) when any entry is invalid or the stored voice count differs from the entries'. */
 export function fromCharactersRow(
   row: AnimeCastPageRow,
 ): StoredCastPage<CastCharacter> | null {
-  return readPage(row, readCharacter);
+  const page = readPage(row, readCharacter);
+  if (page === null) return null;
+  const voiceCount = page.entries.reduce(
+    (sum, entry) => sum + entry.voices.length,
+    0,
+  );
+  return voiceCount === row.voiceCount ? page : null;
 }
 
 /** Null (missing) when any entry is invalid. */

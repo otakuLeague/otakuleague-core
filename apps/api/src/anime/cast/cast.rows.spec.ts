@@ -1,7 +1,12 @@
 import { describe, expect, it } from 'vitest';
+import type {
+  AnimeCastPage as AnimeCastPageRow,
+  Prisma,
+} from '../../generated/prisma/client';
 import {
   fromCharactersRow,
   fromStaffRow,
+  STAFF_PART,
   toCharactersRow,
   toStaffRow,
   voicesPart,
@@ -41,17 +46,17 @@ const fetchedAt = new Date('2026-12-19T10:00:00Z');
 /** What PostgreSQL gives back: the JSON round-tripped. */
 const stored = (
   data: ReturnType<typeof toStaffRow>,
-  entries: unknown = JSON.parse(JSON.stringify(data.entries)),
+  entries: Prisma.JsonValue = JSON.parse(JSON.stringify(data.entries)),
 ) =>
   ({
     animeId: 'a',
-    part: 'staff',
+    part: STAFF_PART,
     page: 3,
     fetchedAt: data.fetchedAt,
     hasNextPage: data.hasNextPage,
     voiceCount: data.voiceCount,
     entries,
-  }) as never;
+  }) satisfies AnimeCastPageRow;
 
 describe('anime_cast_page rows', () => {
   it('names the part of a language', () => {
@@ -151,6 +156,68 @@ describe('anime_cast_page rows', () => {
 
     expect(
       fromStaffRow(stored(row, entries))?.entries[0]?.person.imageUrl,
+    ).toBeNull();
+  });
+
+  it('counts a characters row whose voice count differs from its entries as missing', () => {
+    const row = toCharactersRow(
+      { entries: [character], hasNextPage: false },
+      fetchedAt,
+    );
+
+    expect(fromCharactersRow({ ...stored(row), voiceCount: 1 })).toBeNull();
+    expect(fromCharactersRow({ ...stored(row), voiceCount: 0 })).toBeNull();
+    expect(fromCharactersRow({ ...stored(row), voiceCount: 2 })).not.toBeNull();
+  });
+
+  it('counts a page of more than 25 entries as missing, and accepts exactly 25', () => {
+    const credits = (count: number) =>
+      toStaffRow(
+        {
+          entries: Array.from({ length: count }, () => credit),
+          hasNextPage: true,
+        },
+        fetchedAt,
+      );
+
+    expect(fromStaffRow(stored(credits(25)))?.entries).toHaveLength(25);
+    expect(fromStaffRow(stored(credits(26)))).toBeNull();
+  });
+
+  it('counts a character with more than 5 voices as missing, and accepts exactly 5', () => {
+    const voices = (count: number): CastCharacter => ({
+      ...character,
+      voices: Array.from({ length: count }, (_, index) => ({
+        person: person(100 + index, `Voice ${index}`),
+        note: null,
+        dubGroup: null,
+      })),
+    });
+    const read = (count: number) =>
+      fromCharactersRow(
+        stored(
+          toCharactersRow(
+            { entries: [voices(count)], hasNextPage: false },
+            fetchedAt,
+          ),
+        ),
+      );
+
+    expect(read(5)?.voiceCount).toBe(5);
+    expect(read(6)).toBeNull();
+  });
+
+  it('keeps a page with an invalid optional field, as null', () => {
+    const row = toStaffRow(
+      { entries: [credit], hasNextPage: false },
+      fetchedAt,
+    );
+    const entries = [
+      { person: { ...credit.person, favourites: -3 }, role: 'Director' },
+    ];
+
+    expect(
+      fromStaffRow(stored(row, entries))?.entries[0]?.person.favourites,
     ).toBeNull();
   });
 });

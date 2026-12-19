@@ -96,6 +96,7 @@ jobs:
             --exclude-table-data=public.anime_source_snapshot \
             --exclude-table-data=public.anime_relation_node \
             --exclude-table-data=public.anime_list_page \
+            --exclude-table-data=public.anime_cast_page \
             --exclude-table-data=public.auth_rate_limit \
             --exclude-table-data=public.auth_token \
             --exclude-table-data=public.auth_username_hold |

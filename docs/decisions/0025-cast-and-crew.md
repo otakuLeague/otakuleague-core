@@ -185,7 +185,7 @@ model AnimeCastPage {
 }
 ```
 
-CHECK constraints (hand-written migration, as ADR 0016): `page BETWEEN 1 AND 200`; `part` is `staff` or `voices:` followed by one of the 10 languages. No extra index: reads are by primary-key prefix `(anime_id, part)`; the daily purge scans a table of tens of thousands of rows at most. `part` is text, not two columns, for ADR 0016's reason (a nullable language in a primary key). Stored entries are internal JSON (`{ id, role, name, nativeName, imageUrl, favourites, voices: [...] }` and `{ id, name, nativeName, imageUrl, favourites, role }`), read through a validating row reader; the DTOs above are built at read time, so the stored shape can change without a data migration. `Anime` gains `castPages AnimeCastPage[]`.
+CHECK constraints (hand-written migration, as ADR 0016): `page BETWEEN 1 AND 200`; `part` is `staff` or `voices:` followed by one of the 10 languages; `voice_count >= 0`. No extra index: reads are by primary-key prefix `(anime_id, part)`; the daily purge scans a table of tens of thousands of rows at most. `part` is text, not two columns, for ADR 0016's reason (a nullable language in a primary key). Stored entries are the slice-1 internal types as JSON, nested (`{ character: { anilistId, name, nativeName, imageUrl, favourites }, role, voices: [{ person, note, dubGroup }] }` and `{ person, role }`), so there is no second shape to maintain, read through a validating row reader; the DTOs above are built at read time, so the stored shape can change without a data migration. `Anime` gains `castPages AnimeCastPage[]`.
 
 ### Fetching
 

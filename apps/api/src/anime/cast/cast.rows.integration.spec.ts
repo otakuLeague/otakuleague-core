@@ -13,6 +13,7 @@ import {
   fromStaffRow,
   purgeStaleCastPages,
   readCastPart,
+  STAFF_PART,
   replaceCastPage,
   toCharactersRow,
   toStaffRow,
@@ -95,11 +96,13 @@ describe('anime_cast_page (ADR 0025)', () => {
 
   describe('CHECK constraints', () => {
     it.each([0, 201, -1])('refuses page %i', async (page) => {
-      await expect(rawPage('staff', page)).rejects.toThrow();
+      await expect(rawPage(STAFF_PART, page)).rejects.toThrow(
+        'anime_cast_page_page_check',
+      );
     });
 
     it.each([1, 200])('accepts page %i', async (page) => {
-      await rawPage('staff', page);
+      await rawPage(STAFF_PART, page);
 
       expect(await prisma.animeCastPage.count()).toBe(1);
     });
@@ -113,11 +116,13 @@ describe('anime_cast_page (ADR 0025)', () => {
       'Staff',
       '',
     ])('refuses the part %j', async (part) => {
-      await expect(rawPage(part, 1)).rejects.toThrow();
+      await expect(rawPage(part, 1)).rejects.toThrow(
+        'anime_cast_page_part_check',
+      );
     });
 
     it('accepts the staff and each of the 10 languages', async () => {
-      await rawPage('staff', 1);
+      await rawPage(STAFF_PART, 1);
       for (const language of VOICE_LANGUAGES) {
         await rawPage(voicesPart(language), 1);
       }
@@ -130,7 +135,7 @@ describe('anime_cast_page (ADR 0025)', () => {
         prisma.animeCastPage.create({
           data: {
             animeId: ANIME_ID,
-            part: 'staff',
+            part: STAFF_PART,
             page: 1,
             fetchedAt: NOW,
             hasNextPage: false,
@@ -138,11 +143,13 @@ describe('anime_cast_page (ADR 0025)', () => {
             entries: [],
           },
         }),
-      ).rejects.toThrow();
+      ).rejects.toThrow('anime_cast_page_voice_count_check');
     });
 
     it('refuses a page of an anime that does not exist', async () => {
-      await expect(rawPage('staff', 1, OTHER_ID)).rejects.toThrow();
+      await expect(rawPage(STAFF_PART, 1, OTHER_ID)).rejects.toThrow(
+        'anime_cast_page_anime_id_fkey',
+      );
     });
   });
 
@@ -177,13 +184,18 @@ describe('anime_cast_page (ADR 0025)', () => {
       await replaceCastPage(
         prisma,
         ANIME_ID,
-        'staff',
+        STAFF_PART,
         1,
         toStaffRow({ entries: [credit(7)], hasNextPage: false }, NOW),
       );
 
       const japanese = await characters('JAPANESE');
-      const staff = await readCastPart(prisma, ANIME_ID, 'staff', fromStaffRow);
+      const staff = await readCastPart(
+        prisma,
+        ANIME_ID,
+        STAFF_PART,
+        fromStaffRow,
+      );
 
       expect(japanese.pages.map(({ page }) => page)).toEqual([1, 2, 3]);
       expect(staff.pages[0]?.entries).toEqual([credit(7)]);
@@ -212,7 +224,9 @@ describe('anime_cast_page (ADR 0025)', () => {
     });
 
     it('refuses to store page 201', async () => {
-      await expect(storeCharacters('JAPANESE', 201, [1])).rejects.toThrow();
+      await expect(storeCharacters('JAPANESE', 201, [1])).rejects.toThrow(
+        'anime_cast_page_page_check',
+      );
     });
 
     it('deletes the pages above the last one, of that part only', async () => {
@@ -240,7 +254,9 @@ describe('anime_cast_page (ADR 0025)', () => {
       expect(
         await deleteCastPagesAbove(prisma, ANIME_ID, voicesPart('JAPANESE'), 1),
       ).toBe(0);
-      expect(await deleteCastPagesAbove(prisma, ANIME_ID, 'staff', 0)).toBe(0);
+      expect(await deleteCastPagesAbove(prisma, ANIME_ID, STAFF_PART, 0)).toBe(
+        0,
+      );
     });
 
     it('reads a row with corrupt JSON as missing and says so, keeping the valid pages', async () => {
@@ -279,7 +295,7 @@ describe('anime_cast_page (ADR 0025)', () => {
     it('deletes the cast with its anime', async () => {
       await storeCharacters('JAPANESE', 1, [1]);
       await anime(OTHER_ID);
-      await rawPage('staff', 1, OTHER_ID);
+      await rawPage(STAFF_PART, 1, OTHER_ID);
 
       await prisma.anime.delete({ where: { id: ANIME_ID } });
 
@@ -290,9 +306,9 @@ describe('anime_cast_page (ADR 0025)', () => {
 
     it('purges rows not refreshed for more than 30 days, keeps the rest', async () => {
       const exactly30 = new Date(NOW.getTime() - 30 * DAY_MS);
-      await rawPage('staff', 1, ANIME_ID, new Date(exactly30.getTime() - 1));
-      await rawPage('staff', 2, ANIME_ID, exactly30);
-      await rawPage('staff', 3, ANIME_ID, NOW);
+      await rawPage(STAFF_PART, 1, ANIME_ID, new Date(exactly30.getTime() - 1));
+      await rawPage(STAFF_PART, 2, ANIME_ID, exactly30);
+      await rawPage(STAFF_PART, 3, ANIME_ID, NOW);
 
       expect(await purgeStaleCastPages(prisma, NOW)).toBe(1);
 
@@ -306,7 +322,7 @@ describe('anime_cast_page (ADR 0025)', () => {
     it('purges nothing from an empty table, and expires the cast of an anime that is kept', async () => {
       expect(await purgeStaleCastPages(prisma, NOW)).toBe(0);
       await rawPage(
-        'staff',
+        STAFF_PART,
         1,
         ANIME_ID,
         new Date(NOW.getTime() - 31 * DAY_MS),
