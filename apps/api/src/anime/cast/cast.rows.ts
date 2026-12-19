@@ -1,5 +1,8 @@
 import { CHARACTER_ROLES, type VoiceLanguage } from '@otakuleague/shared-types';
-import type { AnimeCastPage as AnimeCastPageRow } from '../../generated/prisma/client';
+import type {
+  AnimeCastPage as AnimeCastPageRow,
+  Prisma,
+} from '../../generated/prisma/client';
 import type { PrismaService } from '../../prisma/prisma.service';
 import { PURGE_AFTER_MS } from '../cache-ttl';
 import {
@@ -53,7 +56,8 @@ interface CastRowData {
   readonly fetchedAt: Date;
   readonly hasNextPage: boolean;
   readonly voiceCount: number;
-  readonly entries: readonly Record<string, unknown>[];
+  /** Plain objects only: Prisma's JSON input rejects interfaces (see toListRow). */
+  readonly entries: readonly Prisma.InputJsonObject[];
 }
 
 function personJson(person: CharacterRef) {
