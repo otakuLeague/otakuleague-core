@@ -328,6 +328,7 @@ describe('privacy', () => {
       'DEFAULT_ACTION_THROTTLE_CONFIG',
       'createActionThrottle',
       'createActionThrottleKeyer',
+      'takeOnBothTiers',
     ]);
     expect(Object.keys(setup().throttle).sort()).toEqual([
       'forgetEnded',

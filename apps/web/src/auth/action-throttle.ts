@@ -156,3 +156,24 @@ export function createActionThrottle(
     size: () => windows.size,
   };
 }
+
+/**
+ * One request on a client's /64 (or IPv4) tier and, with a site key, its IPv6 /48 tier (ADR 0015
+ * Addendum OTA-207, decision 4): a full /48 refuses before the /64 counts, and a refused /64 never
+ * counts on the /48, so a request counts on both tiers or on neither and rotating /64s spend
+ * nothing. No site key (IPv4, IPv4-mapped, loopback): the first tier alone. Shared by both proxy
+ * guards, each with its own two counters.
+ */
+export function takeOnBothTiers(
+  perNetwork: ActionThrottle,
+  perSite: ActionThrottle,
+  networkKey: ActionThrottleKey,
+  siteKey: ActionThrottleKey | undefined,
+): ActionThrottleDecision {
+  const siteFull = siteKey === undefined ? undefined : perSite.peek(siteKey);
+  if (siteFull?.kind === 'limited') return siteFull;
+  const decision = perNetwork.take(networkKey);
+  return decision.kind === 'allowed' && siteKey !== undefined
+    ? perSite.take(siteKey)
+    : decision;
+}

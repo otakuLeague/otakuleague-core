@@ -77,6 +77,17 @@ export function captureBackgroundStepFailure(
   });
 }
 
+/**
+ * A pool of the auth email budget is used up for the day (ADR 0020 Addendum OTA-225), as a
+ * warning-level message (a no-op without a DSN). The pool name only, never an address.
+ */
+export function captureEmailBudgetExhausted(pool: string): void {
+  Sentry.captureMessage(`Auth email budget exhausted: ${pool}`, {
+    level: 'warning',
+    tags: { pool },
+  });
+}
+
 /** Queues the error for Sentry and returns at once: the request never waits for Sentry. */
 export function captureServerError(exception: unknown, request: Request): void {
   Sentry.captureException(exception, {

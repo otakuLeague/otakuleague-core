@@ -12,7 +12,7 @@ import {
   actionClientSourceOf,
   createActionThrottleGuard,
   type ActionClientSource,
-  type ActionGuardVerdict,
+  type ProxyGuardVerdict,
 } from './action-throttle-guard';
 import { ACTION_THROTTLED_TEXT } from './action-throttle-text';
 
@@ -55,11 +55,11 @@ function setup(source: ActionClientSource = 'vercel') {
   return { clock, perNetwork, perSite, report, guard, post, postMany };
 }
 
-const statusOf = (verdict: ActionGuardVerdict) =>
+const statusOf = (verdict: ProxyGuardVerdict) =>
   verdict.kind === 'pass' ? 'pass' : verdict.response.status;
-const passCount = (verdicts: readonly ActionGuardVerdict[]) =>
+const passCount = (verdicts: readonly ProxyGuardVerdict[]) =>
   verdicts.filter((verdict) => verdict.kind === 'pass').length;
-function responseOf(verdict: ActionGuardVerdict): Response {
+function responseOf(verdict: ProxyGuardVerdict): Response {
   if (verdict.kind === 'pass') throw new Error('expected an answer');
   return verdict.response;
 }

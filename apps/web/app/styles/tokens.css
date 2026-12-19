@@ -146,6 +146,9 @@
   --dur-enter: 200ms;
   --dur-move: 250ms;
   --dur-spring: 450ms;
+  /* Ambient loops only (OTA-213): a slow decorative float, gated by prefers-reduced-motion. */
+  --dur-ambient: 3200ms;
+  --ease-ambient: cubic-bezier(0.37, 0, 0.63, 1);
 
   /* Glass surfaces: used only through .ol-glass (components.css), which falls back to a solid
      surface without backdrop-filter or with prefers-reduced-transparency. */
