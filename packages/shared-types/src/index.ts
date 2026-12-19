@@ -25,6 +25,7 @@ export const API_ERROR_CODES = [
   'BAD_REQUEST',
   'NOT_FOUND',
   'ANIME_NOT_FOUND',
+  'PROFILE_NOT_FOUND',
   'PAYLOAD_TOO_LARGE',
   'INTERNAL_KEY_REQUIRED',
   'UNAUTHORIZED',
@@ -312,6 +313,7 @@ export {
 } from './redaction';
 export * from './anime';
 export * from './xp';
+export * from './profile';
 export {
   EMAIL_VERIFICATION_LINK,
   IDENTIFIER_MAX,

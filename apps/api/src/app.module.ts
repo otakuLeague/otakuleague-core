@@ -14,6 +14,7 @@ import { AuthModule } from './auth/auth.module';
 import { AppConfigModule } from './config/app-config.module';
 import { DebugModule, debugRoutesEnabled } from './debug/debug.module';
 import { HealthModule } from './health/health.module';
+import { ProfileModule } from './profile/profile.module';
 
 @Module({
   imports: [
@@ -22,6 +23,7 @@ import { HealthModule } from './health/health.module';
     HealthModule,
     AnimeModule,
     AuthModule,
+    ProfileModule,
     ConditionalModule.registerWhen(DebugModule, debugRoutesEnabled),
   ],
   providers: [
