@@ -2,7 +2,7 @@
 name: security-reviewer
 description: Reviews code and config for security issues. Use before merging anything touching auth, user input, secrets or third-party data.
 tools: Read, Grep, Glob, Bash
-model: fable
+model: opus
 effort: max
 maxTurns: 20
 ---

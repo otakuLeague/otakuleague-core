@@ -1,7 +1,7 @@
 ---
 name: architect
 description: Designs a feature before any code is written. Use for any non-trivial feature, new module, or data model change.
-model: fable
+model: opus
 effort: high
 maxTurns: 30
 ---
