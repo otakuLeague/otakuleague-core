@@ -2,7 +2,7 @@
 name: db-migration-checker
 description: Reviews schema and migration changes for safety. Use whenever schema.prisma or a migration changes.
 tools: Read, Grep, Bash
-model: fable
+model: opus
 effort: high
 maxTurns: 15
 ---
