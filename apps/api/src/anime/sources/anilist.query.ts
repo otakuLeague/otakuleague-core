@@ -73,7 +73,7 @@ export const ANILIST_LIST_QUERY = `query ListPage($page: Int, $perPage: Int, $so
   }
 }`;
 
-/** AniList's `perPage` maximum on `Media.characters` and `Media.staff` (ADR 0025): assumed; checked live before slice 1 merges (ADR 0025 gate). */
+/** AniList's `perPage` maximum on `Media.characters` and `Media.staff` (ADR 0025): checked live on 2026-12-19: perPage 50 returns 25. */
 export const CAST_PAGE_SIZE = 25;
 
 /**

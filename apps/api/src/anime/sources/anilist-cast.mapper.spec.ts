@@ -28,8 +28,12 @@ const media = (parts: Record<string, unknown>) => ({
   data: { Media: { id: 1, isAdult: false, ...parts } },
 });
 const charactersOf = (list: unknown[]) => media({ characters: edges(list) });
+/** Recorded live from graphql.anilist.co on 2026-12-19 (Attack on Titan, page 1, Japanese). */
 const castFixture = () =>
   record(fixture('cast/anilist-cast-attack-on-titan-japanese-page1')).response;
+/** Hand-built edge cases a real first page lacks: background role, no voice actor, scoped roles. */
+const edgeCaseFixture = () =>
+  record(fixture('cast/anilist-cast-synthetic-edge-cases')).response;
 const dataOf = (response: unknown) => record(response).data;
 
 describe('mapAniListCast', () => {
@@ -37,22 +41,20 @@ describe('mapAniListCast', () => {
     const page = mapAniListCast(dataOf(castFixture()), both, 16498);
 
     expect(page?.characters?.hasNextPage).toBe(true);
-    expect(page?.characters?.entries.map((c) => c.role)).toEqual([
-      'MAIN',
-      'MAIN',
-      'SUPPORTING',
-      'BACKGROUND',
-    ]);
+    expect(page?.characters?.entries).toHaveLength(25);
     expect(page?.characters?.entries[0]).toMatchObject({
+      role: 'MAIN',
       character: {
         anilistId: 40882,
         name: 'Eren Yeager',
         nativeName: 'エレン・イェーガー',
-        favourites: 52000,
+        favourites: 32743,
       },
+      voices: [{ person: { anilistId: 95672, name: 'Yuuki Kaji' } }],
     });
     expect(page?.staff?.hasNextPage).toBe(true);
-    expect(page?.staff?.entries).toHaveLength(4);
+    expect(page?.staff?.entries).toHaveLength(25);
+    expect(page?.siteUrl).toBe('https://anilist.co/anime/16498');
   });
 
   it('keeps several voice actors with their note and dub group, in order', () => {
@@ -87,7 +89,7 @@ describe('mapAniListCast', () => {
   });
 
   it('keeps a character with no voice actor, with an empty list', () => {
-    const page = mapAniListCast(dataOf(castFixture()), both, 16498);
+    const page = mapAniListCast(dataOf(edgeCaseFixture()), both, 16498);
     const background = page?.characters?.entries[3];
 
     expect(background).toMatchObject({ role: 'BACKGROUND', voices: [] });
@@ -198,7 +200,7 @@ describe('mapAniListCast', () => {
   });
 
   it('keeps staff roles raw, scope included', () => {
-    const page = mapAniListCast(dataOf(castFixture()), staffOnly, 16498);
+    const page = mapAniListCast(dataOf(edgeCaseFixture()), staffOnly, 16498);
 
     expect(page?.characters).toBeNull();
     expect(page?.staff?.entries.map((s) => s.role)).toEqual([

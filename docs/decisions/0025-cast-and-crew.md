@@ -281,3 +281,5 @@ Each is one PR under about 400 lines, in this order. "Part of OTA-104" until sli
 7. **Remembered language and design pass** (ui-builder, after OTA-105's mockups). Language cookie island and its server read, privacy-policy line for the preference cookie, visual polish from the mockups; optionally the TanStack infinite query once OTA-184 2b has merged.
 
 ## Learnings
+
+- 2026-12-19, slice 1 gate passed: `ANILIST_CAST_QUERY` ran live against graphql.anilist.co (Attack on Titan, 16498) and answered 200 with no `errors`. `@include` drops the unasked part; `perPage: 50` silently returns 25, so 25 is the real page size and the request counts above stand; `ENGLISH`, `FRENCH`, `PORTUGUESE`, `KOREAN`, `HEBREW` and `HUNGARIAN` are accepted (AoT has no Hebrew or Hungarian voice actors, which answers an empty list per character, the `none` case). A one-cour first page already fills 25 characters and 25 staff with `hasNextPage: true`.

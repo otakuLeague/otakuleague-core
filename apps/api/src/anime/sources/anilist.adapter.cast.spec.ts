@@ -79,9 +79,9 @@ describe('AniListAdapter.fetchCastPage', () => {
     ]);
     expect(result.kind).toBe('found');
     if (result.kind !== 'found') return;
-    expect(result.page.characters?.entries).toHaveLength(4);
+    expect(result.page.characters?.entries).toHaveLength(25);
     expect(result.page.characters?.hasNextPage).toBe(true);
-    expect(result.page.staff?.entries).toHaveLength(4);
+    expect(result.page.staff?.entries).toHaveLength(25);
   });
 
   it('sends a later page of one language, characters only', async () => {
