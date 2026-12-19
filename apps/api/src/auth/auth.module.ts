@@ -25,6 +25,7 @@ import { EmailVerificationController } from './email-verification.controller';
 import { EmailVerificationService } from './email-verification.service';
 import { HashSlots } from './hash-slots';
 import { MeController } from './me.controller';
+import { PasswordChangeService } from './password-change.service';
 import { PasswordHasher } from './password-hasher';
 import { PasswordRehasher } from './password-rehasher';
 import { PasswordResetController } from './password-reset.controller';
@@ -58,6 +59,7 @@ import { UsernameAvailabilityController } from './username-availability.controll
     SignUpService,
     EmailVerificationService,
     PasswordResetService,
+    PasswordChangeService,
     AuthEmailDispatcher,
     EmailBudget,
     { provide: EmailBudgetAlerts, useClass: SentryEmailBudgetAlerts },
